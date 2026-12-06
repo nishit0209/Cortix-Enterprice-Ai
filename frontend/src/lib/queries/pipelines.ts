@@ -191,7 +191,7 @@ export function usePipeline(org: string, id: string) {
 export function useCreatePipeline(org: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: { name: string; description?: string; dag: PipelineDag }) => api.post<Pipeline>(`${o(org)}/pipelines`, body),
+    mutationFn: (body: { name: string; description?: string; dag?: PipelineDag }) => api.post<Pipeline>(`${o(org)}/pipelines`, body),
     onSuccess: () => qc.invalidateQueries({ queryKey: deKeys.pipelines(org) }),
   });
 }

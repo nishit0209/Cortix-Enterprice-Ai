@@ -18,7 +18,6 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { PageHeader } from "@/components/ui/page-header";
 import { FeatureStatusBadge, StatusBadge } from "@/components/ui/status";
 import { describeCron } from "@/lib/pipelines/cron";
-import { serializeDag } from "@/lib/pipelines/dag";
 import { errorMessage, isUnavailableEndpoint } from "@/lib/errors";
 import { runPipeline, useCreatePipeline, useDeletePipeline, usePipelines } from "@/lib/queries/pipelines";
 import { formatMs } from "@/hooks/use-countdown";
@@ -254,13 +253,6 @@ function NewPipelineDialog({ org, open, onOpenChange }: { org: string; open: boo
               const p = await create.mutateAsync({
                 name: name.trim(),
                 description: description.trim() || undefined,
-                dag: serializeDag({
-                  nodes: [
-                    { id: "source_1", type: "source", config: { dataset_id: "" }, position: { x: 0, y: 80 } },
-                    { id: "output_1", type: "destination", config: { dataset_name: "", mode: "new_version" }, position: { x: 560, y: 80 } },
-                  ],
-                  edges: [],
-                }),
               });
               onOpenChange(false);
               router.push(`/o/${org}/data/pipelines/${p.id}`);
