@@ -223,8 +223,12 @@ def _call_view(request, monkeypatch, settings, backend):
 @pytest.mark.parametrize("backend", ["db", "redis"])
 def test_wsgi_requests_get_a_sync_stream_and_asgi_requests_an_async_one(backend, monkeypatch, settings):
     """Django buffers a mismatched iterator whole (no live frames, no keep-alives), so each server type gets its own."""
+    from django.core import signals
     from django.test import AsyncRequestFactory, RequestFactory
 
+    # Closing a StreamingHttpResponse emits request_finished -> close_old_connections(), which fails in non-DB unit
+    # tests if a previous DB test in the worker left a reused connection open.
+    monkeypatch.setattr(signals.request_finished, "send", lambda *_a, **_kw: [])
     wsgi = _call_view(RequestFactory().get("/events"), monkeypatch, settings, backend)
     assert wsgi.status_code == 200 and not wsgi.is_async
     assert hasattr(wsgi.streaming_content, "__next__")
