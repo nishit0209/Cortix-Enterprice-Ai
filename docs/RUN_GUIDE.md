@@ -51,8 +51,8 @@ cd "D:\nexora enterprice ai\backend"
 ## Part 2: Load the demo company (once)
 ```powershell
 cd "D:\nexora enterprice ai\backend"
-..\.venv\Scripts\python.exe manage.py seed_demo --password "Cortix@Demo2026"
-..\.venv\Scripts\python.exe manage.py create_platform_admin --email demo@cortix.local
+..\.venv\Scripts\python.exe manage.py seed_demo 
+..\.venv\Scripts\python.exe manage.py create_platform_admin 
 ```
 - `seed_demo` creates the user **demo@cortix.local** and the org **"Cortix Demo"**.
   - It ingests the synthetic sales, customers, products, orders and tickets data through the real pipeline: profiling, quality, warehouse, semantic layer.
@@ -76,7 +76,7 @@ cd "D:\nexora enterprice ai\frontend"
 npm run build
 npm run start
 ```
-Open **http://localhost:3000** and log in as `demo@cortix.local` / `Cortix@Demo2026`.
+Open **http://localhost:3000** 
 
 To stop, press **Ctrl+C** in each terminal. After a code update:
 1. Re-run `scripts\setup_local.py` and `npm ci`.
