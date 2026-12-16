@@ -36,7 +36,8 @@ export function AuditView() {
   const [action, setAction] = React.useState("");
   const [targetType, setTargetType] = React.useState("");
   const filters = { action: useDebounced(action.trim()), target_type: useDebounced(targetType.trim()) };
-  const q = useAuditEvents(slug, filters);
+  const canAudit = can("audit.view");
+  const q = useAuditEvents(slug, filters, canAudit);
   const [selected, setSelected] = React.useState<AuditEvent | null>(null);
 
   const events = React.useMemo(() => (q.data?.pages ?? []).flatMap((p) => p.items), [q.data]);

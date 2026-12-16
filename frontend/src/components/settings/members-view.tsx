@@ -5,7 +5,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useForm, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { Mail, MailX, MoreHorizontal, Send, UserMinus, UserPlus, Users } from "lucide-react";
+import { Eye, Lock, Mail, MailX, MoreHorizontal, Send, UserMinus, UserPlus, Users } from "lucide-react";
 import { toast } from "sonner";
 import { useOrgContext } from "@/components/shell/org-context";
 import { PageHeader } from "@/components/ui/page-header";
@@ -42,11 +42,12 @@ import { errorMessage, isUnavailableEndpoint } from "@/lib/errors";
 import { isApiError } from "@/lib/api";
 import { formatDate, formatDateTime, formatRelative } from "@/lib/utils";
 import type { Member } from "@/lib/types";
+import { MembersVisibilityDialog } from "./members-visibility-card";
 
 const FALLBACK_ROLES = ["owner", "admin", "data_engineer", "analyst", "data_scientist", "viewer", "auditor"];
 
-function useRoleOptions(org: string) {
-  const roles = useRoles(org);
+function useRoleOptions(org: string, enabled = true) {
+  const roles = useRoles(org, enabled);
   return React.useMemo(() => {
     const list = roles.data?.length
       ? roles.data.map((r) => ({ value: r.key, label: r.name || ROLE_LABELS[r.key] || r.key }))
@@ -56,20 +57,29 @@ function useRoleOptions(org: string) {
 }
 
 export function MembersView() {
-  const { slug, me, can } = useOrgContext();
+  const { slug, me, org, summary, can } = useOrgContext();
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
-  const members = useMembers(slug);
-  const manage = can("members.manage");
+  const canView = can("members.view");
+  const roleKey = org?.role ?? summary?.role;
+  const isOwner = roleKey === "owner";
+  const isAdminOrOwner = isOwner || roleKey === "admin";
+  const manage = isAdminOrOwner && can("members.manage");
+  const members = useMembers(slug, canView);
   const invitations = useInvitations(slug, manage);
   const update = useUpdateMember(slug);
   const remove = useRemoveMember(slug);
   const revokeInvite = useRevokeInvitation(slug);
-  const roleOptions = useRoleOptions(slug);
+  const roleOptions = useRoleOptions(slug, canView);
+  const assignableRoleOptions = React.useMemo(
+    () => (isOwner ? roleOptions : roleOptions.filter((r) => r.value !== "owner")),
+    [isOwner, roleOptions],
+  );
   // Filter by the org's roles from GET /roles (custom roles included); the system catalog only while loading.
   const roleFilter = React.useMemo(() => [{ columnId: "role", label: "Role", options: roleOptions }], [roleOptions]);
   const [inviteOpen, setInviteOpen] = React.useState(false);
+  const [visibilityOpen, setVisibilityOpen] = React.useState(false);
   const [removing, setRemoving] = React.useState<Member | null>(null);
 
   React.useEffect(() => {
@@ -125,14 +135,15 @@ export function MembersView() {
         header: "Role",
         cell: ({ row }) => {
           const m = row.original;
-          if (!manage) return <span>{ROLE_LABELS[m.role] ?? m.role}</span>;
+          const canChangeThisRole = manage && (isOwner || m.role !== "owner");
+          if (!canChangeThisRole) return <span className="text-sm text-fg">{ROLE_LABELS[m.role] ?? m.role}</span>;
           return (
             <Select value={m.role} onValueChange={(v) => void changeRole(m, v)}>
               <SelectTrigger className="h-8 w-44" aria-label={`Role for ${m.user.email}`} onClick={(e) => e.stopPropagation()}>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {roleOptions.map((r) => (
+                {assignableRoleOptions.map((r) => (
                   <SelectItem key={r.value} value={r.value} description={ROLE_DESCRIPTIONS[r.value]}>
                     {r.label}
                   </SelectItem>
@@ -164,26 +175,38 @@ export function MembersView() {
               enableSorting: false,
               enableHiding: false,
               meta: { align: "right" as const, hideOnMobile: false },
-              cell: ({ row }: { row: { original: Member } }) => (
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button variant="ghost" size="icon-xs" aria-label={`Actions for ${row.original.user.email}`}>
-                      <MoreHorizontal />
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end">
-                    <DropdownMenuItem destructive onSelect={() => setRemoving(row.original)}>
-                      <UserMinus /> {row.original.user.id === me.user.id ? "Leave organization" : "Remove from organization"}
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              ),
+              cell: ({ row }: { row: { original: Member } }) =>
+                isOwner || row.original.role !== "owner" ? (
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button variant="ghost" size="icon-xs" aria-label={`Actions for ${row.original.user.email}`}>
+                        <MoreHorizontal />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
+                      <DropdownMenuItem destructive onSelect={() => setRemoving(row.original)}>
+                        <UserMinus /> {row.original.user.id === me.user.id ? "Leave organization" : "Remove from organization"}
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                ) : null,
             } satisfies DataTableColumn<Member>,
           ]
         : []),
     ],
-    [manage, me.user.id, roleOptions, changeRole],
+    [manage, isOwner, me.user.id, assignableRoleOptions, changeRole],
   );
+
+  if (!canView) {
+    return (
+      <div className="space-y-6">
+        <PageHeader title="Members" />
+        <Card>
+          <EmptyState icon={<Lock />} title="You don't have access" description="Viewing organization members requires the members.view permission." />
+        </Card>
+      </div>
+    );
+  }
 
   const pending = (invitations.data ?? []).filter((i) => i.status === "pending" || i.status === "sent");
   const unavailable = members.isError && isUnavailableEndpoint(members.error);
@@ -196,9 +219,14 @@ export function MembersView() {
         description="People with access to this organization and their roles."
         actions={
           manage ? (
-            <Button onClick={() => setInviteOpen(true)}>
-              <UserPlus /> Invite member
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button variant="secondary" onClick={() => setVisibilityOpen(true)}>
+                <Eye /> Page visibility
+              </Button>
+              <Button onClick={() => setInviteOpen(true)}>
+                <UserPlus /> Invite member
+              </Button>
+            </div>
           ) : undefined
         }
       />
@@ -273,7 +301,8 @@ export function MembersView() {
         </Card>
       )}
 
-      <InviteDialog org={slug} open={inviteOpen} onOpenChange={setInviteOpen} roleOptions={roleOptions} />
+      {manage && <InviteDialog org={slug} open={inviteOpen} onOpenChange={setInviteOpen} roleOptions={assignableRoleOptions} />}
+      {manage && <MembersVisibilityDialog open={visibilityOpen} onOpenChange={setVisibilityOpen} />}
       <ConfirmDialog
         open={!!removing}
         onOpenChange={(o) => !o && setRemoving(null)}

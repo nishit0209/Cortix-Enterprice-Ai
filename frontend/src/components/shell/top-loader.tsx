@@ -3,32 +3,73 @@
 import * as React from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 
+const NAV_START_EVENT = "cortix:nav-start";
+
+/** Notify TopLoader immediately on programmatic navigation (router.push / router.replace). */
+export function triggerTopLoader() {
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(new Event(NAV_START_EVENT));
+}
+
 /**
  * Global slim progress bar displayed at the very top of the window during route transitions.
- * Gives instant (0ms) visual tactile feedback on link click.
+ * Gives instant (0ms) visual tactile feedback on link click and programmatic navigation.
  */
 export function TopLoader() {
   const pathname = usePathname();
-  const searchParams = useSearchParams();
+  const searchKey = useSearchParams()?.toString() ?? "";
   const [navigating, setNavigating] = React.useState(false);
   const [progress, setProgress] = React.useState(0);
+  const navigatingRef = React.useRef(false);
+  const hideTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const safetyTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // When pathname or searchParams change, the new route has mounted.
+  const clearTimers = React.useCallback(() => {
+    if (hideTimerRef.current) {
+      clearTimeout(hideTimerRef.current);
+      hideTimerRef.current = null;
+    }
+    if (safetyTimerRef.current) {
+      clearTimeout(safetyTimerRef.current);
+      safetyTimerRef.current = null;
+    }
+  }, []);
+
+  const start = React.useCallback(() => {
+    clearTimers();
+    navigatingRef.current = true;
+    setNavigating(true);
+    setProgress(30);
+    // Safety cap in case a programmatic navigation is cancelled or stays on the same path.
+    safetyTimerRef.current = setTimeout(() => {
+      safetyTimerRef.current = null;
+      if (navigatingRef.current) {
+        navigatingRef.current = false;
+        setNavigating(false);
+        setProgress(0);
+      }
+    }, 15_000);
+  }, [clearTimers]);
+
+  React.useEffect(() => clearTimers, [clearTimers]);
+
+  // Only complete when pathname or searchParams actually change (not when `navigating` toggles true).
   React.useEffect(() => {
-    if (navigating) {
+    if (navigatingRef.current) {
+      navigatingRef.current = false;
+      clearTimers();
       setProgress(100);
-      const timer = setTimeout(() => {
+      hideTimerRef.current = setTimeout(() => {
+        hideTimerRef.current = null;
         setNavigating(false);
         setProgress(0);
       }, 200);
-      return () => clearTimeout(timer);
     }
-  }, [pathname, searchParams, navigating]);
+  }, [pathname, searchKey, clearTimers]);
 
-  // Intercept in-app link clicks immediately on mousedown/click
+  // Intercept in-app link clicks and programmatic navigation triggers immediately.
   React.useEffect(() => {
     const handleNavigationStart = (e: MouseEvent) => {
-      // Don't intercept if modifier keys were pressed (open in new tab / window)
       if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || e.button !== 0) return;
 
       const anchor = (e.target as HTMLElement)?.closest("a");
@@ -38,31 +79,30 @@ export function TopLoader() {
 
       try {
         const url = new URL(anchor.href, window.location.href);
-        // Only internal links
         if (url.origin === window.location.origin) {
-          // Only if actually changing path or query
           const isSamePath = url.pathname === window.location.pathname && url.search === window.location.search;
-          if (!isSamePath) {
-            setNavigating(true);
-            setProgress(30);
-          }
+          if (!isSamePath) start();
         }
       } catch {
         /* invalid url */
       }
     };
 
-    // Use capture phase on document to catch clicks before anything else
     document.addEventListener("click", handleNavigationStart, { capture: true });
-    return () => document.removeEventListener("click", handleNavigationStart, { capture: true });
-  }, []);
+    window.addEventListener(NAV_START_EVENT, start);
+    return () => {
+      document.removeEventListener("click", handleNavigationStart, { capture: true });
+      window.removeEventListener(NAV_START_EVENT, start);
+    };
+  }, [start]);
 
   // Animate progress while navigating
   React.useEffect(() => {
     if (!navigating || progress >= 90) return;
     const interval = setInterval(() => {
+      if (!navigatingRef.current) return;
       setProgress((prev) => {
-        if (prev < 60) return prev + 15;
+        if (prev < 60) return prev + 12;
         if (prev < 80) return prev + 5;
         if (prev < 90) return prev + 2;
         return prev;
@@ -71,7 +111,7 @@ export function TopLoader() {
     return () => clearInterval(interval);
   }, [navigating, progress]);
 
-  if (!navigating && progress === 0) return null;
+  if (!navigating) return null;
 
   return (
     <div

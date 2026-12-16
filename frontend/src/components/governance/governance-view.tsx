@@ -22,10 +22,10 @@ export function GovernanceView() {
   const canAudit = can("audit.view");
   const first = canPolicy ? "datasets" : canRetention ? "retention" : canAudit ? "history" : "none";
   const [tab, setTab] = React.useState(first);
-  const datasets = useDatasets(slug);
+  const datasets = useDatasets(slug, first !== "none" && can("datasets.view") && (canPolicy || canAudit));
   const [datasetId, setDatasetId] = React.useState<string | null>(null);
-  const members = useMembers(slug);
-  const roles = useRoles(slug);
+  const members = useMembers(slug, first !== "none" && can("members.view") && (canPolicy || canAudit));
+  const roles = useRoles(slug, first !== "none" && can("roles.view") && canPolicy);
   const columns = useDatasetColumns(slug, datasetId ?? "", !!datasetId && canPolicy);
   const [knownAttributes, setKnownAttributes] = React.useState<string[]>([]);
   const addKeys = React.useCallback(

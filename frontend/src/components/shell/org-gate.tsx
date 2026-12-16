@@ -3,13 +3,15 @@
 import * as React from "react";
 import Link from "next/link";
 import { useParams, usePathname, useRouter } from "next/navigation";
-import { Building2, Loader2 } from "lucide-react";
+import { Building2, Loader2, Lock } from "lucide-react";
 import { useMe } from "@/lib/queries/auth";
 import { useOrg } from "@/lib/queries/org";
-import { permissionsAllow } from "@/lib/permissions";
+import { canAccessRoute } from "@/lib/nav";
+import { permissionsAllow, ROLE_LABELS, ROLE_PERMISSIONS } from "@/lib/permissions";
 import { rememberOrg } from "@/lib/routing";
 import { Logo } from "@/components/brand/logo";
 import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 import { EmptyState, ErrorState } from "@/components/ui/feedback";
 import { AppShell } from "./app-shell";
 import { BreadcrumbProvider, OrgProvider, type OrgContextValue } from "./org-context";
@@ -95,10 +97,42 @@ export function OrgGate({ children }: { children: React.ReactNode }) {
     );
   }
 
+  const rel = pathname.replace(`/o/${slug}`, "") || "/dashboard";
+  const waitingForMembersRoute =
+    !org.data?.permissions &&
+    !!member &&
+    member.role !== "owner" &&
+    member.role !== "admin" &&
+    (rel === "/settings/members" || rel.startsWith("/settings/members/")) &&
+    org.isLoading;
+  const waitingForCustomRole = !org.data?.permissions && !!member && !(member.role in ROLE_PERMISSIONS) && org.isLoading;
+  const allowed = waitingForCustomRole || waitingForMembersRoute ? null : canAccessRoute(pathname, slug, can);
+
   return (
     <OrgProvider value={value}>
       <BreadcrumbProvider>
-        <AppShell>{children}</AppShell>
+        <AppShell>
+          {allowed === null ? (
+            <div className="flex min-h-[40vh] items-center justify-center">
+              <Loader2 className="size-5 animate-spin text-fg-subtle" aria-label="Loading permissions" />
+            </div>
+          ) : allowed ? (
+            children
+          ) : (
+            <Card className="mx-auto max-w-lg">
+              <EmptyState
+                icon={<Lock />}
+                title="You don't have access to this page"
+                description={`Your role (${ROLE_LABELS[member!.role] ?? member!.role}) doesn't include permission to view this page.`}
+                action={
+                  <Button asChild>
+                    <Link href={`/o/${slug}/dashboard`}>Back to Overview</Link>
+                  </Button>
+                }
+              />
+            </Card>
+          )}
+        </AppShell>
       </BreadcrumbProvider>
     </OrgProvider>
   );

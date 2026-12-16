@@ -11,7 +11,15 @@ from rest_framework.test import APIClient
 from apps.accounts.models import User
 from apps.core.models import AuditEvent
 from apps.core.tenancy import tenant_context
-from apps.core.tests.fixtures import DEFAULT_PASSWORD, add_member, client_for, make_user, member_of, org_url
+from apps.core.tests.fixtures import (
+    DEFAULT_PASSWORD,
+    add_member,
+    client_for,
+    make_user,
+    member_of,
+    member_with_permissions,
+    org_url,
+)
 from apps.orgs.models import Invitation, Membership, Role
 
 pytestmark = pytest.mark.django_db
@@ -228,6 +236,34 @@ def test_only_owners_touch_owner_role(org, owner):
     assert r.status_code == 403
 
 
+def test_only_admin_or_owner_can_change_roles_or_manage_members(org):
+    analyst = member_of(org, "analyst")
+    analyst_mid = membership_id(org, analyst)
+    for role in ("data_engineer", "analyst", "data_scientist", "viewer", "auditor"):
+        c = client_for(member_of(org, role))
+        assert c.patch(org_url(org, f"members/{analyst_mid}"), {"role": "viewer"}, format="json").status_code == 403
+        assert c.delete(org_url(org, f"members/{analyst_mid}")).status_code == 403
+        assert invite(c, org, f"{role}.invite@example.test").status_code == 403
+
+    # Even a custom role granted `members.manage` cannot bypass the Admin/Owner guard.
+    admin = client_for(member_of(org, "admin"))
+    created_inv = invite(admin, org, "pending.guard@example.test").json()
+    custom = member_with_permissions(org, {"org.view", "members.view", "members.manage"}, key="custom_mgr")
+    custom_client = client_for(custom)
+    r = custom_client.patch(org_url(org, f"members/{analyst_mid}"), {"role": "viewer"}, format="json")
+    assert r.status_code == 403 and r.json()["code"] == "admin_required"
+    assert custom_client.delete(org_url(org, f"members/{analyst_mid}")).status_code == 403
+    assert invite(custom_client, org, "custom.invite@example.test").status_code == 403
+    assert custom_client.get(org_url(org, "invitations")).status_code == 403
+    assert custom_client.delete(org_url(org, f"invitations/{created_inv['id']}")).status_code == 403
+
+    # Admin CAN change non-owner roles and manage invitations.
+    r = admin.patch(org_url(org, f"members/{analyst_mid}"), {"role": "data_engineer"}, format="json")
+    assert r.status_code == 200 and r.json()["role"] == "data_engineer"
+    assert admin.get(org_url(org, "invitations")).status_code == 200
+    assert admin.delete(org_url(org, f"invitations/{created_inv['id']}")).status_code == 204
+
+
 def test_remove_member(org, other_org, owner_client):
     analyst = member_of(org, "analyst")
     mid = membership_id(org, analyst)
@@ -252,3 +288,30 @@ def test_add_member_helper_respects_rls(org, other_org):
     add_member(org, user, "viewer")
     with tenant_context(other_org.id):
         assert not Membership.objects.filter(user=user).exists()
+
+
+def test_invitation_email_omits_placeholder_demo_user_and_sends_html(org, owner, owner_client, mailoutbox):
+    owner.full_name = "Demo User"
+    owner.save(update_fields=["full_name"])
+    with tenant_context(org.id):
+        org.name = "Cortix AI"
+        org.save(update_fields=["name"])
+
+    r = invite(owner_client, org, "teammate@example.test", role="data_engineer")
+    assert r.status_code == 201
+    msg = mailoutbox[-1]
+    assert msg.subject == "Invitation to join Cortix AI on Cortix"
+    assert "Demo User" not in msg.body
+    assert "You have been invited to join Cortix AI on Cortix as Data Engineer." in msg.body
+    assert msg.alternatives and msg.alternatives[0][1] == "text/html"
+    html = msg.alternatives[0][0]
+    assert "Demo User" not in html
+    assert "Cortix AI" in html and "Data Engineer" in html and "Accept Invitation" in html
+
+    # Real named admin is still credited cleanly in the email.
+    named_admin = member_of(org, "admin", full_name="Diya Panchal")
+    r2 = invite(client_for(named_admin), org, "second@example.test", role="analyst")
+    assert r2.status_code == 201
+    msg2 = mailoutbox[-1]
+    assert "Diya Panchal has invited you to join Cortix AI on Cortix as Analyst." in msg2.body
+    assert "<strong>Diya Panchal</strong>" in msg2.alternatives[0][0]

@@ -34,8 +34,8 @@ from django.conf import settings
 log = logging.getLogger("cortix.seed_demo")
 
 DEFAULT_EMAIL = "demo@cortix.local"
-DEFAULT_ORG_NAME = "Cortix Demo"
-DEFAULT_FULL_NAME = "Demo User"
+DEFAULT_ORG_NAME = "Cortix AI"
+DEFAULT_FULL_NAME = "Cortix Admin"
 SEED_KEY = "demo_seed"
 SALES_FILE = "sales.csv"
 CONVERSATION_TITLE = "Sales overview"

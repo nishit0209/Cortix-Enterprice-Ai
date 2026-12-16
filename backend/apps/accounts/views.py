@@ -161,7 +161,7 @@ class LoginView(APIView):
             from django_otp import login as otp_login
 
             otp_login(request._request, device)
-        return Response({"user": services.user_payload(user)})
+        return Response({"user": services.user_payload(user), "orgs": org_services.user_orgs(user.pk)})
 
 
 class LogoutView(APIView):

@@ -29,7 +29,7 @@ const DOT = {
 } as const;
 
 export function AiStatusPill() {
-  const { slug } = useOrgContext();
+  const { slug, can } = useOrgContext();
   const q = useAiStatus(slug);
   const s = q.data;
   const health = aiHealth(s);
@@ -158,11 +158,13 @@ export function AiStatusPill() {
             )}
           </div>
         )}
-        <div className="border-t border-border px-4 py-2.5">
-          <Link href={`/o/${slug}/settings/ai-policy`} className="text-xs font-medium text-accent hover:underline">
-            Manage AI data policy →
-          </Link>
-        </div>
+        {can("org.ai_policy.consent") && (
+          <div className="border-t border-border px-4 py-2.5">
+            <Link href={`/o/${slug}/settings/ai-policy`} className="text-xs font-medium text-accent hover:underline">
+              Manage AI data policy →
+            </Link>
+          </div>
+        )}
       </PopoverContent>
     </Popover>
   );

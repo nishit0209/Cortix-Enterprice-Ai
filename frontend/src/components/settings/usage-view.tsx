@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Activity, Bot, CalendarRange, Database, FileText, HardDrive, Sparkles, Users, Workflow } from "lucide-react";
+import { Activity, Bot, CalendarRange, Database, FileText, HardDrive, Lock, Sparkles, Users, Workflow } from "lucide-react";
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { useOrgContext } from "@/components/shell/org-context";
 import { Badge } from "@/components/ui/badge";
@@ -55,12 +55,24 @@ export function UsageView() {
   const range = preset === "custom" ? custom : presetRange(preset);
   const rangeError = validateRange(range);
   const [metric, setMetric] = React.useState<UsageMetric | "all">("all");
-  const q = useOrgUsage(slug, range, metric === "all" ? null : metric, !rangeError);
+  const canViewUsage = can("org.settings.edit");
+  const q = useOrgUsage(slug, range, metric === "all" ? null : metric, canViewUsage && !rangeError);
   const canAi = can("org.settings.edit") || can("audit.view");
   const showAi = metric === "all" || metric === "ai";
-  const aiQ = useAiUsage(slug, aiLookbackDays(range), canAi && showAi && !rangeError);
+  const aiQ = useAiUsage(slug, aiLookbackDays(range), canViewUsage && canAi && showAi && !rangeError);
   const r = q.data;
   const show = (m: UsageMetric) => metric === "all" || metric === m;
+
+  if (!canViewUsage) {
+    return (
+      <div className="space-y-6">
+        <PageHeader title="Usage" />
+        <Card>
+          <EmptyState icon={<Lock />} title="You don't have access" description="Organization usage analytics are restricted to owners and admins." />
+        </Card>
+      </div>
+    );
+  }
 
   if (q.isError && isUnavailableEndpoint(q.error)) {
     return (

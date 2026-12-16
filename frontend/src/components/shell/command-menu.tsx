@@ -9,6 +9,7 @@ import { ArrowRight, Building2, LogOut, Moon, Search, Sparkles, Sun, Upload, Use
 import { Kbd } from "@/components/ui/feedback";
 import { FeatureStatusBadge } from "@/components/ui/status";
 import { orgHref } from "@/lib/nav";
+import { triggerTopLoader } from "./top-loader";
 import { useOrgContext } from "./org-context";
 import { useVisibleNav } from "./sidebar";
 import { useSignOut } from "./user-menu";
@@ -20,7 +21,8 @@ const groupCls =
 
 export function CommandMenu({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
   const router = useRouter();
-  const { slug, me, can } = useOrgContext();
+  const { slug, me, org, summary, can } = useOrgContext();
+  const isAdminOrOwner = (org?.role ?? summary?.role) === "owner" || (org?.role ?? summary?.role) === "admin";
   const sections = useVisibleNav();
   const { resolvedTheme, setTheme } = useTheme();
   const signOut = useSignOut();
@@ -32,6 +34,15 @@ export function CommandMenu({ open, onOpenChange }: { open: boolean; onOpenChang
       requestAnimationFrame(fn);
     },
     [onOpenChange],
+  );
+
+  const navigate = React.useCallback(
+    (path: string) =>
+      run(() => {
+        triggerTopLoader();
+        router.push(path);
+      }),
+    [run, router],
   );
 
   return (
@@ -61,30 +72,30 @@ export function CommandMenu({ open, onOpenChange }: { open: boolean; onOpenChang
                   <Command.Item
                     className={itemCls}
                     value="upload dataset csv file"
-                    onSelect={() => run(() => router.push(orgHref(slug, "/data/datasets?upload=1")))}
+                    onSelect={() => navigate(orgHref(slug, "/data/datasets?upload=1"))}
                   >
                     <Upload /> Upload dataset
                   </Command.Item>
                 )}
                 {can("bi.chat") && (
-                  <Command.Item className={itemCls} value="ask ai question" onSelect={() => run(() => router.push(orgHref(slug, "/ask")))}>
+                  <Command.Item className={itemCls} value="ask ai question" onSelect={() => navigate(orgHref(slug, "/ask"))}>
                     <Sparkles /> Ask AI
                   </Command.Item>
                 )}
-                {can("pipelines.view") && (
+                {can("pipelines.manage") && (
                   <Command.Item
                     className={itemCls}
                     value="new pipeline"
-                    onSelect={() => run(() => router.push(orgHref(slug, "/data/pipelines?new=1")))}
+                    onSelect={() => navigate(orgHref(slug, "/data/pipelines?new=1"))}
                   >
                     <Workflow /> New pipeline
                   </Command.Item>
                 )}
-                {can("members.manage") && (
+                {isAdminOrOwner && can("members.manage") && (
                   <Command.Item
                     className={itemCls}
                     value="invite member teammate"
-                    onSelect={() => run(() => router.push(orgHref(slug, "/settings/members?invite=1")))}
+                    onSelect={() => navigate(orgHref(slug, "/settings/members?invite=1"))}
                   >
                     <UserPlus /> Invite a teammate
                   </Command.Item>
@@ -107,7 +118,7 @@ export function CommandMenu({ open, onOpenChange }: { open: boolean; onOpenChang
                         key={item.id}
                         className={itemCls}
                         value={`${item.label} ${(item.keywords ?? []).join(" ")}`}
-                        onSelect={() => run(() => router.push(orgHref(slug, item.path)))}
+                        onSelect={() => navigate(orgHref(slug, item.path))}
                       >
                         <Icon /> {item.label}
                         {item.status === "planned" ? (
@@ -130,7 +141,7 @@ export function CommandMenu({ open, onOpenChange }: { open: boolean; onOpenChang
                         key={o.id}
                         className={itemCls}
                         value={`switch org ${o.name} ${o.slug}`}
-                        onSelect={() => run(() => router.push(`/o/${o.slug}/dashboard`))}
+                        onSelect={() => navigate(`/o/${o.slug}/dashboard`)}
                       >
                         <Building2 /> {o.name}
                       </Command.Item>

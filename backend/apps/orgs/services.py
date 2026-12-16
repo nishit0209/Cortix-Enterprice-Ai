@@ -19,9 +19,10 @@ from datetime import datetime, timedelta
 from uuid import UUID
 
 from django.conf import settings
-from django.core.mail import send_mail
+from django.core.mail import EmailMultiAlternatives
 from django.db import connection, transaction
 from django.utils import timezone
+from django.utils.html import escape
 from django.utils.text import slugify
 from rest_framework.exceptions import ValidationError
 
@@ -162,6 +163,30 @@ def org_payload(org: Organization, info: TenantInfo) -> dict:
 MAX_SETTINGS_BYTES = 16 * 1024
 
 
+def _sync_members_visible_roles(org: Organization, raw_roles: object) -> list[str]:
+    if not isinstance(raw_roles, list) or not all(isinstance(r, str) and r.strip() for r in raw_roles):
+        raise ValidationError({"settings": ["members_visible_roles must be a list of role keys."]})
+    roles = list(Role.objects.order_by("-is_system", "name"))
+    by_key = {r.key: r for r in roles}
+    requested = {r.strip() for r in raw_roles}
+    unknown = sorted(requested - set(by_key))
+    if unknown:
+        raise ValidationError({"settings": [f"Unknown role(s): {', '.join(unknown)}."]})
+    allowed = requested | ({OWNER, "admin"} & set(by_key))
+    perm, _ = Permission.objects.get_or_create(
+        codename="members.view",
+        defaults={"description": PERMISSIONS["members.view"]},
+    )
+    existing = set(RolePermission.objects.filter(permission=perm).values_list("role_id", flat=True))
+    to_add = [RolePermission(org_id=org.id, role=r, permission=perm) for r in roles if r.key in allowed and r.id not in existing]
+    to_remove = [r.id for r in roles if r.key not in allowed and r.id in existing]
+    if to_add:
+        RolePermission.objects.bulk_create(to_add)
+    if to_remove:
+        RolePermission.objects.filter(permission=perm, role_id__in=to_remove).delete()
+    return [r.key for r in roles if r.key in allowed]
+
+
 def update_organization(org: Organization, *, name: str | None = None, settings_patch: dict | None = None,
                         request=None) -> Organization:
     """PATCH semantics: `settings` keys are shallow-merged; a null value removes the key.
@@ -169,24 +194,30 @@ def update_organization(org: Organization, *, name: str | None = None, settings_
     import json
 
     changes: dict = {}
-    if name is not None and name.strip() and name.strip() != org.name:
-        changes["name"] = [org.name, name.strip()[:120]]
-        org.name = name.strip()[:120]
-    if settings_patch:
-        merged = dict(org.settings or {})
-        for k, v in settings_patch.items():
-            if v is None:
-                merged.pop(k, None)
-            else:
-                merged[k] = v
-        if len(json.dumps(merged, default=str)) > MAX_SETTINGS_BYTES:
-            raise ValidationError({"settings": ["Settings are too large (max 16 KB)."]})
-        if merged != (org.settings or {}):
-            changes["settings"] = sorted(settings_patch)
-            org.settings = merged
-    if changes:
-        org.save(update_fields=["name", "settings", "updated_at"])
-        audit.record("org.update", target=org, changes=changes, request=request)
+    with transaction.atomic():
+        if name is not None and name.strip() and name.strip() != org.name:
+            changes["name"] = [org.name, name.strip()[:120]]
+            org.name = name.strip()[:120]
+        if settings_patch:
+            merged = dict(org.settings or {})
+            sync_roles = None
+            for k, v in settings_patch.items():
+                if v is None:
+                    merged.pop(k, None)
+                elif k == "members_visible_roles":
+                    sync_roles = v
+                else:
+                    merged[k] = v
+            if sync_roles is not None:
+                merged["members_visible_roles"] = _sync_members_visible_roles(org, sync_roles)
+            if len(json.dumps(merged, default=str)) > MAX_SETTINGS_BYTES:
+                raise ValidationError({"settings": ["Settings are too large (max 16 KB)."]})
+            if merged != (org.settings or {}) or sync_roles is not None:
+                changes["settings"] = sorted(settings_patch)
+                org.settings = merged
+        if changes:
+            org.save(update_fields=["name", "settings", "updated_at"])
+            audit.record("org.update", target=org, changes=changes, request=request)
     return org
 
 
@@ -352,6 +383,11 @@ def _other_active_owner_exists(exclude_membership_id) -> bool:
     return any(mid != exclude_membership_id for mid in owners)
 
 
+def _require_admin_or_owner(actor_info: TenantInfo) -> None:
+    if actor_info.role_key not in (OWNER, "admin"):
+        raise Forbidden("Only an owner or admin can manage members and roles.", code="admin_required")
+
+
 def _require_owner_for(actor_info: TenantInfo, *roles: str) -> None:
     if OWNER in roles and actor_info.role_key != OWNER:
         raise Forbidden("Only an owner can grant, change or remove the owner role.", code="owner_required")
@@ -366,6 +402,7 @@ def get_role(role_key: str, field: str = "role") -> Role:
 
 def change_member(membership: Membership, *, actor_info: TenantInfo, role_key: str | None = None,
                   status: str | None = None, request=None) -> Membership:
+    _require_admin_or_owner(actor_info)
     old_role = membership.role.key
     new_role = get_role(role_key) if role_key else membership.role
     _require_owner_for(actor_info, old_role, new_role.key)
@@ -392,6 +429,7 @@ def change_member(membership: Membership, *, actor_info: TenantInfo, role_key: s
 
 
 def remove_member(membership: Membership, *, actor_info: TenantInfo, request=None) -> None:
+    _require_admin_or_owner(actor_info)
     role = membership.role.key
     _require_owner_for(actor_info, role)
     if role == OWNER and membership.status == "active" and not _other_active_owner_exists(membership.id):
@@ -427,17 +465,107 @@ def invitation_link(token: str) -> str:
     return f"{_frontend_base_url()}/invitations/accept?token={token}"
 
 
+_PLACEHOLDER_INVITER_NAMES = {"demo user", "unnamed user", "cortix admin", "cortix ai admin"}
+
+
+def _invitation_inviter_label(inviter, org: Organization) -> str | None:
+    if not inviter:
+        return None
+    raw = (getattr(inviter, "full_name", "") or "").strip()
+    if not raw or raw.lower() in _PLACEHOLDER_INVITER_NAMES or raw.lower() == org.name.strip().lower():
+        return None
+    return raw
+
+
 def send_invitation_email(*, inv: Invitation, token: str, org: Organization, inviter) -> bool:
-    inviter_name = (inviter.full_name or inviter.email) if inviter else "A teammate"
-    subject = f"You're invited to join {org.name} on Cortix"
-    body = (
-        f"{inviter_name} invited you to join the organization \"{org.name}\" on Cortix "
-        f"as {inv.role.name}.\n\n"
-        f"Accept the invitation: {invitation_link(token)}\n\n"
-        f"This link expires on {inv.expires_at:%Y-%m-%d %H:%M} UTC. If you did not expect this email, ignore it."
+    url = invitation_link(token)
+    expires_str = f"{inv.expires_at:%Y-%m-%d %H:%M} UTC"
+    inviter_name = _invitation_inviter_label(inviter, org)
+
+    if inviter_name:
+        lead_text = f"{inviter_name} has invited you to join {org.name} on Cortix as {inv.role.name}."
+        lead_html = (
+            f"<strong>{escape(inviter_name)}</strong> has invited you to join "
+            f"<strong>{escape(org.name)}</strong> on Cortix."
+        )
+    else:
+        lead_text = f"You have been invited to join {org.name} on Cortix as {inv.role.name}."
+        lead_html = f"You have been invited to join <strong>{escape(org.name)}</strong> on Cortix."
+
+    subject = f"Invitation to join {org.name} on Cortix"
+    text_body = (
+        f"Hello,\n\n"
+        f"{lead_text}\n\n"
+        f"Organization : {org.name}\n"
+        f"Assigned Role: {inv.role.name}\n"
+        f"Link Expires : {expires_str}\n\n"
+        f"Accept your invitation using the link below:\n"
+        f"{url}\n\n"
+        f"This invitation was sent to {inv.email}. If you did not expect this email, you can safely ignore it.\n\n"
+        f"— The {org.name} Team · Powered by Cortix"
     )
+
+    e_org = escape(org.name)
+    e_role = escape(inv.role.name)
+    e_email = escape(inv.email)
+    e_url = escape(url)
+    html_body = f"""<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
+<body style="margin:0;padding:24px 16px;background-color:#f8fafc;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#0f172a;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:560px;margin:0 auto;background-color:#ffffff;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;">
+    <tr>
+      <td style="background-color:#0f172a;padding:20px 28px;">
+        <span style="font-size:15px;font-weight:700;letter-spacing:0.16em;color:#ffffff;">CORTIX</span>
+        <span style="display:inline-block;margin-left:10px;font-size:12px;color:#94a3b8;">Enterprise AI &amp; Data Intelligence</span>
+      </td>
+    </tr>
+    <tr>
+      <td style="padding:28px;">
+        <h1 style="margin:0 0 12px;font-size:20px;line-height:1.35;font-weight:600;color:#0f172a;">You're invited to {e_org}</h1>
+        <p style="margin:0 0 20px;font-size:15px;line-height:1.6;color:#334155;">{lead_html}</p>
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:0 0 24px;background-color:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;">
+          <tr>
+            <td style="padding:12px 16px;font-size:13px;color:#64748b;width:130px;border-bottom:1px solid #e2e8f0;">Organization</td>
+            <td style="padding:12px 16px;font-size:13px;font-weight:600;color:#0f172a;border-bottom:1px solid #e2e8f0;">{e_org}</td>
+          </tr>
+          <tr>
+            <td style="padding:12px 16px;font-size:13px;color:#64748b;border-bottom:1px solid #e2e8f0;">Assigned Role</td>
+            <td style="padding:12px 16px;font-size:13px;font-weight:600;color:#4f46e5;border-bottom:1px solid #e2e8f0;">{e_role}</td>
+          </tr>
+          <tr>
+            <td style="padding:12px 16px;font-size:13px;color:#64748b;border-bottom:1px solid #e2e8f0;">Invited Email</td>
+            <td style="padding:12px 16px;font-size:13px;color:#0f172a;border-bottom:1px solid #e2e8f0;">{e_email}</td>
+          </tr>
+          <tr>
+            <td style="padding:12px 16px;font-size:13px;color:#64748b;">Expires</td>
+            <td style="padding:12px 16px;font-size:13px;color:#0f172a;">{expires_str}</td>
+          </tr>
+        </table>
+        <table role="presentation" cellspacing="0" cellpadding="0" style="margin:0 0 24px;">
+          <tr>
+            <td style="border-radius:8px;background-color:#4f46e5;">
+              <a href="{e_url}" target="_blank" style="display:inline-block;padding:12px 24px;font-size:14px;font-weight:600;color:#ffffff;text-decoration:none;">Accept Invitation</a>
+            </td>
+          </tr>
+        </table>
+        <p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748b;">If the button above doesn't work, copy and paste this link into your browser:</p>
+        <p style="margin:0;font-size:12px;line-height:1.5;word-break:break-all;color:#4f46e5;"><a href="{e_url}" style="color:#4f46e5;">{e_url}</a></p>
+      </td>
+    </tr>
+    <tr>
+      <td style="padding:16px 28px;background-color:#f8fafc;border-top:1px solid #e2e8f0;font-size:12px;line-height:1.5;color:#64748b;">
+        This invitation is intended for {e_email}. If you did not expect it, you can safely ignore this email.
+      </td>
+    </tr>
+  </table>
+</body>
+</html>"""
+
     try:
-        send_mail(subject, body, settings.DEFAULT_FROM_EMAIL, [inv.email], fail_silently=False)
+        msg = EmailMultiAlternatives(subject, text_body, settings.DEFAULT_FROM_EMAIL, [inv.email])
+        msg.attach_alternative(html_body, "text/html")
+        msg.send(fail_silently=False)
         return True
     except Exception:  # noqa: BLE001 - the invitation stays valid; the inviter can re-send
         log.exception("cortix: sending invitation email failed (invitation %s)", inv.id)
@@ -446,6 +574,7 @@ def send_invitation_email(*, inv: Invitation, token: str, org: Organization, inv
 
 def create_invitation(*, email: str, role_key: str, inviter, inviter_info: TenantInfo, request=None):
     """Create (or refresh) a pending invitation. Returns (invitation, token, email_sent)."""
+    _require_admin_or_owner(inviter_info)
     email = (email or "").strip().lower()
     role = get_role(role_key)
     _require_owner_for(inviter_info, role.key)
@@ -476,7 +605,9 @@ def create_invitation(*, email: str, role_key: str, inviter, inviter_info: Tenan
     return inv, token, sent
 
 
-def revoke_invitation(inv: Invitation, *, request=None) -> None:
+def revoke_invitation(inv: Invitation, *, actor_info: TenantInfo | None = None, request=None) -> None:
+    if actor_info is not None:
+        _require_admin_or_owner(actor_info)
     if inv.accepted_at is None and inv.revoked_at is None:
         inv.revoked_at = timezone.now()
         inv.save(update_fields=["revoked_at", "updated_at"])

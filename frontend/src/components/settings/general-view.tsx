@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { ArrowRight, Building2, ScrollText, ShieldCheck, Users } from "lucide-react";
+import { ArrowRight, Building2, Lock, ScrollText, ShieldCheck, Users } from "lucide-react";
 import { toast } from "sonner";
 import { useOrgContext } from "@/components/shell/org-context";
 import { PageHeader } from "@/components/ui/page-header";
@@ -14,13 +14,14 @@ import { Card, CardContent, CardFooter, CardHeader } from "@/components/ui/card"
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import { Skeleton } from "@/components/ui/feedback";
+import { EmptyState, Skeleton } from "@/components/ui/feedback";
 import { POLICY_LABELS } from "@/components/ui/status";
 import { useUpdateOrg } from "@/lib/queries/org";
 import { ROLE_LABELS } from "@/lib/permissions";
 import { errorMessage } from "@/lib/errors";
 import { isApiError } from "@/lib/api";
 import { formatDate, titleCase } from "@/lib/utils";
+import { MembersVisibilityCard } from "./members-visibility-card";
 
 const schema = z.object({ name: z.string().trim().min(2, "Use at least 2 characters").max(120) });
 
@@ -44,6 +45,17 @@ export function GeneralSettingsView() {
       } else toast.error(errorMessage(e));
     }
   });
+
+  if (!editable) {
+    return (
+      <div className="space-y-6">
+        <PageHeader title="Settings" description="Organization profile and administration." />
+        <Card>
+          <EmptyState icon={<Lock />} title="You don't have access" description="Organization settings are restricted to owners and admins." />
+        </Card>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -94,9 +106,14 @@ export function GeneralSettingsView() {
           </CardContent>
         </Card>
       </div>
+      <MembersVisibilityCard />
       <div className="grid gap-4 md:grid-cols-3">
-        <LinkCard href={`/o/${slug}/settings/members`} icon={<Users />} title="Members" text="Invite teammates and manage roles." />
-        <LinkCard href={`/o/${slug}/settings/ai-policy`} icon={<ShieldCheck />} title="AI data policy" text="Control what may be sent to Gemini." />
+        {can("members.view") && (
+          <LinkCard href={`/o/${slug}/settings/members`} icon={<Users />} title="Members" text="Invite teammates and manage roles." />
+        )}
+        {can("org.ai_policy.consent") && (
+          <LinkCard href={`/o/${slug}/settings/ai-policy`} icon={<ShieldCheck />} title="AI data policy" text="Control what may be sent to Gemini." />
+        )}
         {can("audit.view") && (
           <LinkCard href={`/o/${slug}/audit`} icon={<ScrollText />} title="Audit log" text="Review every change in this organization." />
         )}

@@ -19,6 +19,7 @@ import {
 import { Kbd } from "@/components/ui/feedback";
 import { useLogout } from "@/lib/queries/auth";
 import { ROLE_LABELS } from "@/lib/permissions";
+import { triggerTopLoader } from "./top-loader";
 import { useOrgContext } from "./org-context";
 
 export function useSignOut() {
@@ -31,12 +32,13 @@ export function useSignOut() {
       // Even if the server call fails, leave the app; the session will expire server-side.
     }
     toast.success("Signed out");
+    triggerTopLoader();
     router.replace("/login");
   }, [logout, router]);
 }
 
 export function UserMenu({ onOpenCommand }: { onOpenCommand: () => void }) {
-  const { me, summary, slug } = useOrgContext();
+  const { me, summary, slug, can } = useOrgContext();
   const { theme, setTheme } = useTheme();
   const router = useRouter();
   const signOut = useSignOut();
@@ -53,7 +55,7 @@ export function UserMenu({ onOpenCommand }: { onOpenCommand: () => void }) {
         <div className="flex items-center gap-3 px-2 py-2">
           <Avatar name={name} size={34} />
           <div className="min-w-0">
-            <div className="truncate text-sm font-medium text-fg">{me.user.full_name || "Unnamed user"}</div>
+            <div className="truncate text-sm font-medium text-fg">{me.user.full_name || me.user.email.split("@")[0]}</div>
             <div className="truncate text-xs text-fg-muted">{me.user.email}</div>
           </div>
         </div>
@@ -76,11 +78,23 @@ export function UserMenu({ onOpenCommand }: { onOpenCommand: () => void }) {
           </DropdownMenuRadioItem>
         </DropdownMenuRadioGroup>
         <DropdownMenuSeparator />
-        <DropdownMenuItem onSelect={() => router.push(`/o/${slug}/settings`)}>
-          <Settings /> Organization settings
-        </DropdownMenuItem>
+        {can("org.settings.edit") && (
+          <DropdownMenuItem
+            onSelect={() => {
+              triggerTopLoader();
+              router.push(`/o/${slug}/settings`);
+            }}
+          >
+            <Settings /> Organization settings
+          </DropdownMenuItem>
+        )}
         {me.user.is_platform_admin && (
-          <DropdownMenuItem onSelect={() => router.push("/platform")}>
+          <DropdownMenuItem
+            onSelect={() => {
+              triggerTopLoader();
+              router.push("/platform");
+            }}
+          >
             <ShieldHalf /> Platform console
           </DropdownMenuItem>
         )}

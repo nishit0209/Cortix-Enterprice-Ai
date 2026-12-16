@@ -7,7 +7,8 @@
 const ANALYST = [
   "org.view", "members.view", "roles.view", "sources.view", "datasets.view", "pipelines.view",
   "bi.chat", "bi.sql", "dashboards.view", "dashboards.create", "dashboards.manage", "exports.create",
-  "documents.view", "documents.ask", "ml.view", "customers.view", "products.view", "automation.view",
+  "documents.view", "documents.ask", "ml.view", "ml.manage", "customers.view", "customers.manage",
+  "customers.review", "products.view", "products.manage", "products.review", "automation.view",
 ];
 
 export const ROLE_PERMISSIONS: Record<string, string[] | "*"> = {
@@ -16,12 +17,16 @@ export const ROLE_PERMISSIONS: Record<string, string[] | "*"> = {
   data_engineer: [
     ...ANALYST,
     "sources.manage", "datasets.create", "datasets.manage", "quality.manage", "pipelines.manage",
-    "pipelines.run", "semantic.manage", "documents.manage", "customers.manage", "products.manage", "automation.run",
+    "pipelines.run", "semantic.manage", "documents.manage", "customers.manage", "products.manage",
+    "automation.run", "automation.manage",
   ],
   analyst: ANALYST,
-  data_scientist: [...ANALYST, "ml.manage", "ml.predict", "semantic.manage", "datasets.create", "customers.manage"],
-  viewer: ["org.view", "datasets.view", "bi.chat", "dashboards.view", "documents.view", "documents.ask", "customers.view", "products.view"],
-  auditor: ["org.view", "members.view", "roles.view", "audit.view", "jobs.view_all", "datasets.view", "pipelines.view", "dashboards.view", "automation.view"],
+  data_scientist: [...ANALYST, "ml.manage", "ml.predict", "semantic.manage", "datasets.create", "customers.manage", "automation.run"],
+  viewer: ["org.view", "datasets.view", "bi.chat", "dashboards.view", "documents.view", "documents.ask", "ml.view", "customers.view", "products.view"],
+  auditor: [
+    "org.view", "members.view", "roles.view", "audit.view", "jobs.view_all", "datasets.view",
+    "pipelines.view", "dashboards.view", "ml.view", "customers.view", "products.view", "automation.view",
+  ],
 };
 
 export const ROLE_LABELS: Record<string, string> = {

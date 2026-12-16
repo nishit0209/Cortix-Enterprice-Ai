@@ -15,7 +15,6 @@ import { AiStatusPill } from "./ai-status-pill";
 import { NotificationCenter } from "./notification-center";
 import { UserMenu } from "./user-menu";
 import { CommandMenu } from "./command-menu";
-import { TopLoader } from "./top-loader";
 import { useBreadcrumbLabel, useOrgContext } from "./org-context";
 
 const SIDEBAR_KEY = "cortix:sidebar-collapsed";
@@ -90,7 +89,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="flex min-h-dvh bg-bg">
-      <TopLoader />
       <a
         href="#main"
         className="sr-only z-50 rounded-control bg-surface px-3 py-2 text-sm focus:not-sr-only focus:fixed focus:left-3 focus:top-3"

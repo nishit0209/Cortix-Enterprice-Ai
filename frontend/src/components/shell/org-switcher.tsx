@@ -24,6 +24,7 @@ import { useCreateOrg } from "@/lib/queries/auth";
 import { ROLE_LABELS } from "@/lib/permissions";
 import { isApiError } from "@/lib/api";
 import { errorMessage } from "@/lib/errors";
+import { triggerTopLoader } from "./top-loader";
 import { useOrgContext } from "./org-context";
 
 export function OrgSwitcher() {
@@ -49,7 +50,16 @@ export function OrgSwitcher() {
         <DropdownMenuContent align="start" className="w-64">
           <DropdownMenuLabel>Organizations</DropdownMenuLabel>
           {me.orgs.map((o) => (
-            <DropdownMenuItem key={o.id} onSelect={() => router.push(`/o/${o.slug}/dashboard`)} className="gap-2.5">
+            <DropdownMenuItem
+              key={o.id}
+              onSelect={() => {
+                if (o.slug !== slug) {
+                  triggerTopLoader();
+                  router.push(`/o/${o.slug}/dashboard`);
+                }
+              }}
+              className="gap-2.5"
+            >
               <Avatar name={o.name} size={22} square />
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-fg">{o.name}</span>
@@ -87,6 +97,7 @@ export function CreateOrgDialog({ open, onOpenChange }: { open: boolean; onOpenC
       const org = await create.mutateAsync(values);
       toast.success(`${org.name} created`, { description: "New organizations start with the synthetic_only AI policy." });
       onOpenChange(false);
+      triggerTopLoader();
       router.push(`/o/${org.slug}/dashboard`);
     } catch (e) {
       if (isApiError(e) && e.errors.length) form.setError("name", { message: e.errors[0].message });

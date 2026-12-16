@@ -13,6 +13,7 @@ import { badgeLabel, notificationHref } from "@/lib/notifications";
 import { useMarkAllNotificationsRead, useMarkNotificationRead, useNotifications } from "@/lib/queries/notifications";
 import type { AppNotification } from "@/lib/types";
 import { cn, formatRelative } from "@/lib/utils";
+import { triggerTopLoader } from "./top-loader";
 import { useOrgContext } from "./org-context";
 
 function KindIcon({ kind }: { kind: string }) {
@@ -59,6 +60,7 @@ export function NotificationCenter() {
     const href = notificationHref(n.link, slug);
     if (href) {
       setOpen(false);
+      triggerTopLoader();
       router.push(href);
     }
   };

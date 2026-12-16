@@ -1,7 +1,7 @@
 import type { NextConfig } from "next";
 
-/** Django API origin as seen from the Next.js server (Docker service name in compose, localhost in dev). */
-const API_INTERNAL_URL = (process.env.API_INTERNAL_URL || "http://localhost:8000").replace(/\/+$/, "");
+/** Django API origin as seen from the Next.js server (Docker service name in compose, 127.0.0.1 in local dev to avoid IPv6 ::1 fallback delays on Windows). */
+const API_INTERNAL_URL = (process.env.API_INTERNAL_URL || "http://127.0.0.1:8000").replace(/\/+$/, "");
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,

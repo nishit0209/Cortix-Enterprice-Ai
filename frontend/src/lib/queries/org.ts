@@ -54,6 +54,8 @@ export function useUpdateOrg(org: string) {
     mutationFn: (body: { name?: string; settings?: Record<string, unknown> }) => api.patch<Org>(o(org), body),
     onSuccess: (data) => {
       qc.setQueryData(orgKeys.org(org), data);
+      void qc.invalidateQueries({ queryKey: orgKeys.roles(org) });
+      void qc.invalidateQueries({ queryKey: orgKeys.members(org) });
       void qc.invalidateQueries({ queryKey: ["me"] });
     },
   });
@@ -68,9 +70,10 @@ export function hasPerm(orgData: Org | undefined, perm: string | string[]): bool
 
 /* ---------------- members / invitations / roles ---------------- */
 
-export function useMembers(org: string) {
+export function useMembers(org: string, enabled = true) {
   return useQuery({
     queryKey: orgKeys.members(org),
+    enabled,
     queryFn: async ({ signal }) => unwrapList(await api.get<Member[] | Paginated<Member>>(`${o(org)}/members`, { signal, query: { limit: 200 } })),
   });
 }
@@ -119,9 +122,10 @@ export function useRevokeInvitation(org: string) {
   });
 }
 
-export function useRoles(org: string) {
+export function useRoles(org: string, enabled = true) {
   return useQuery({
     queryKey: orgKeys.roles(org),
+    enabled,
     staleTime: 5 * 60_000,
     queryFn: async ({ signal }) => unwrapList(await api.get<Role[] | Paginated<Role>>(`${o(org)}/roles`, { signal })),
   });
@@ -129,9 +133,10 @@ export function useRoles(org: string) {
 
 /* ---------------- AI policy ---------------- */
 
-export function useAiPolicy(org: string) {
+export function useAiPolicy(org: string, enabled = true) {
   return useQuery({
     queryKey: orgKeys.aiPolicy(org),
+    enabled,
     queryFn: ({ signal }) => api.get<AiPolicyState>(`${o(org)}/ai-policy`, { signal }),
   });
 }
@@ -191,12 +196,13 @@ export function useActivity(org: string | undefined, options: { refetchInterval?
   });
 }
 
-export function useAuditEvents(org: string, filters: { action?: string; target_type?: string }) {
+export function useAuditEvents(org: string, filters: { action?: string; target_type?: string }, enabled = true) {
   const clean: Record<string, string> = {};
   if (filters.action) clean.action = filters.action;
   if (filters.target_type) clean.target_type = filters.target_type;
   return useInfiniteQuery({
     queryKey: orgKeys.audit(org, clean),
+    enabled,
     initialPageParam: null as string | null,
     queryFn: async ({ pageParam, signal }) => {
       const res = await api.get<Paginated<AuditEvent> | AuditEvent[]>(`${o(org)}/audit-events`, {
@@ -212,9 +218,10 @@ export function useAuditEvents(org: string, filters: { action?: string; target_t
 
 /* ---------------- dashboard data ---------------- */
 
-export function useDataStats(org: string) {
+export function useDataStats(org: string, enabled = true) {
   return useQuery({
     queryKey: orgKeys.dataStats(org),
+    enabled,
     retry: 1,
     queryFn: ({ signal }) => api.get<DataStats>(`${o(org)}/data-stats`, { signal }),
   });

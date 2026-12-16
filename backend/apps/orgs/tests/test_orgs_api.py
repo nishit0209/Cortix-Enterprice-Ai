@@ -151,3 +151,31 @@ def test_activity_feed_is_limited_and_member_only(org, owner_client, other_org):
     viewer = client_for(member_of(org, "viewer"))
     assert viewer.get(org_url(org, "activity")).status_code == 200
     assert owner_client.get(org_url(other_org, "activity")).status_code == 404
+
+
+def test_patch_org_members_visible_roles_syncs_permissions(org, owner_client):
+    eng = member_of(org, "data_engineer")
+    viewer = member_of(org, "viewer")
+    admin = member_of(org, "admin")
+    eng_c, viewer_c, admin_c = client_for(eng), client_for(viewer), client_for(admin)
+
+    # Restrict Members page to owner & admin only (even passing empty list keeps owner & admin).
+    r = admin_c.patch(org_url(org), {"settings": {"members_visible_roles": []}}, format="json")
+    assert r.status_code == 200, r.content
+    assert set(r.json()["settings"]["members_visible_roles"]) == {"owner", "admin"}
+    assert "members.view" not in eng_c.get(org_url(org)).json()["permissions"]
+    assert eng_c.get(org_url(org, "members")).status_code == 403
+    assert admin_c.get(org_url(org, "members")).status_code == 200
+
+    # Grant read-only members visibility explicitly to viewer while keeping data_engineer hidden.
+    r2 = owner_client.patch(org_url(org), {"settings": {"members_visible_roles": ["viewer"]}}, format="json")
+    assert r2.status_code == 200
+    assert "members.view" in viewer_c.get(org_url(org)).json()["permissions"]
+    assert viewer_c.get(org_url(org, "members")).status_code == 200
+    assert viewer_c.post(org_url(org, "members"), {"email": "x@example.test", "role": "viewer"}, format="json").status_code == 403
+    assert eng_c.get(org_url(org, "members")).status_code == 403
+
+    # Unknown roles are rejected.
+    bad = owner_client.patch(org_url(org), {"settings": {"members_visible_roles": ["emperor"]}}, format="json")
+    assert bad.status_code == 400
+    assert eng_c.patch(org_url(org), {"settings": {"members_visible_roles": ["data_engineer"]}}, format="json").status_code == 403

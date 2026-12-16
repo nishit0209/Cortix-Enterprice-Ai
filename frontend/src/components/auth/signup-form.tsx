@@ -11,11 +11,11 @@ import { ArrowRight, Building2, Check, Mail, ShieldCheck, User } from "lucide-re
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { api, isApiError } from "@/lib/api";
+import { triggerTopLoader } from "@/components/shell/top-loader";
+import { ensureCsrf, isApiError } from "@/lib/api";
 import { describeError } from "@/lib/errors";
 import { authKeys, useSignup } from "@/lib/queries/auth";
 import { rememberOrg, safeNext } from "@/lib/routing";
-import type { MeResponse } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { FormAlert, PasswordInput } from "./login-form";
 
@@ -44,6 +44,7 @@ export function SignupForm() {
   const next = safeNext(params.get("next"));
   const qc = useQueryClient();
   const signup = useSignup();
+  const [redirecting, setRedirecting] = React.useState(false);
   const [formError, setFormError] = React.useState<{ title: string; description?: string } | null>(null);
   const form = useForm<Values>({
     resolver: zodResolver(schema),
@@ -52,18 +53,28 @@ export function SignupForm() {
   });
   const password = form.watch("password");
 
+  React.useEffect(() => {
+    void ensureCsrf();
+    const conn = (navigator as { connection?: { saveData?: boolean } }).connection;
+    if (!conn?.saveData && typeof router.prefetch === "function") {
+      router.prefetch(next ?? "/o/_/dashboard");
+    }
+  }, [router, next]);
+
   const onSubmit = form.handleSubmit(async (values) => {
     setFormError(null);
     try {
       const res = await signup.mutateAsync(values);
       rememberOrg(res.org.slug);
-      try {
-        qc.setQueryData(authKeys.me, await api.get<MeResponse>("/me", { silent401: true }));
-      } catch {
-        /* the org route will load /me itself */
-      }
+      qc.setQueryData(authKeys.me, {
+        user: res.user,
+        orgs: [{ id: res.org.id, slug: res.org.slug, name: res.org.name, role: res.org.role, status: res.org.status }],
+      });
+      setRedirecting(true);
+      triggerTopLoader();
       router.replace(next ?? `/o/${res.org.slug}/dashboard`);
     } catch (e) {
+      setRedirecting(false);
       let mapped = false;
       if (isApiError(e)) {
         for (const fe of e.errors) {
@@ -124,8 +135,8 @@ export function SignupForm() {
             only data you attest as synthetic or public is ever sent to Gemini.
           </span>
         </div>
-        <Button type="submit" size="lg" className="w-full" loading={signup.isPending || form.formState.isSubmitting}>
-          Create workspace <ArrowRight />
+        <Button type="submit" size="lg" className="w-full" loading={signup.isPending || form.formState.isSubmitting || redirecting}>
+          {redirecting ? "Opening workspace…" : "Create workspace"} <ArrowRight />
         </Button>
       </form>
       <p className="text-center text-sm text-fg-muted">

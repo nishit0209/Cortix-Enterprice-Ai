@@ -7,6 +7,7 @@ import { MotionConfig } from "framer-motion";
 import { isApiError, onUnauthorized } from "@/lib/api";
 import { TooltipProvider } from "@/components/ui/overlays";
 import { Toaster } from "@/components/ui/toaster";
+import { TopLoader } from "@/components/shell/top-loader";
 
 const PUBLIC_PATHS = ["/login", "/signup", "/invitations"];
 
@@ -24,12 +25,14 @@ function makeClient() {
     mutationCache: new MutationCache(),
     defaultOptions: {
       queries: {
-        staleTime: 20_000,
+        staleTime: 60_000,
+        gcTime: 10 * 60_000,
         refetchOnWindowFocus: false,
+        refetchOnReconnect: false,
         retry: (count, err) => {
-          // Never retry client errors (auth, 404, validation); retry transient failures twice.
+          // Never retry client errors (auth, 404, validation); retry transient failures once.
           if (isApiError(err) && err.status >= 400 && err.status < 500) return false;
-          return count < 2;
+          return count < 1;
         },
       },
       mutations: { retry: false },
@@ -47,6 +50,9 @@ export function Providers({ children }: { children: React.ReactNode }) {
       <QueryClientProvider client={client}>
         <MotionConfig reducedMotion="user">
           <TooltipProvider delayDuration={250}>
+            <React.Suspense fallback={null}>
+              <TopLoader />
+            </React.Suspense>
             {children}
             <Toaster />
           </TooltipProvider>

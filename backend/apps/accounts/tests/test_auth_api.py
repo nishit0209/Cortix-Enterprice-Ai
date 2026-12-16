@@ -97,9 +97,18 @@ def test_login_success_rotates_session(anon_client):
     r = anon_client.post(LOGIN, {"email": "LOGIN.OK@example.test", "password": DEFAULT_PASSWORD}, format="json")
     assert r.status_code == 200, r.content
     assert r.json()["user"]["id"] == str(user.id)
+    assert r.json()["orgs"] == []
     new_key = r.cookies[settings.SESSION_COOKIE_NAME].value
     assert new_key and new_key != session.session_key
     assert anon_client.get("/api/v1/me").status_code == 200
+
+
+def test_login_returns_users_orgs_for_fast_redirect(anon_client, org, owner):
+    r = anon_client.post(LOGIN, {"email": owner.email, "password": DEFAULT_PASSWORD}, format="json")
+    assert r.status_code == 200, r.content
+    body = r.json()
+    assert body["user"]["id"] == str(owner.id)
+    assert body["orgs"] == [{"id": str(org.id), "slug": org.slug, "name": org.name, "role": "owner", "status": "active"}]
 
 
 def test_login_errors_are_generic(anon_client):

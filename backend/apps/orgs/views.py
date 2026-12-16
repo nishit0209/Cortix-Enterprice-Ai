@@ -140,6 +140,7 @@ class InvitationViewSet(mixins.ListModelMixin, TenantGenericViewSet):
         return qs
 
     def list(self, request, *args, **kwargs):
+        services._require_admin_or_owner(request.tenant)
         page = self.paginate_queryset(self.get_queryset())
         return self.get_paginated_response([services.invitation_payload(i) for i in page])
 
@@ -147,10 +148,11 @@ class InvitationViewSet(mixins.ListModelMixin, TenantGenericViewSet):
         return _invite(request)
 
     def destroy(self, request, *args, **kwargs):
+        services._require_admin_or_owner(request.tenant)
         inv = self.get_object()
         if inv.accepted_at is not None:
             raise Conflict("This invitation has already been accepted.", code="invitation_accepted")
-        services.revoke_invitation(inv, request=request)
+        services.revoke_invitation(inv, actor_info=request.tenant, request=request)
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 

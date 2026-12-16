@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Loader2 } from "lucide-react";
 import { Logo } from "@/components/brand/logo";
 import { ErrorState } from "@/components/ui/feedback";
+import { triggerTopLoader } from "@/components/shell/top-loader";
 import { useMe } from "@/lib/queries/auth";
 import { homeFor } from "@/lib/routing";
 
@@ -14,8 +15,13 @@ export default function Home() {
   const me = useMe();
 
   React.useEffect(() => {
-    if (me.data === null) router.replace("/login");
-    else if (me.data) router.replace(homeFor(me.data));
+    if (me.data === null) {
+      triggerTopLoader();
+      router.replace("/login");
+    } else if (me.data) {
+      triggerTopLoader();
+      router.replace(homeFor(me.data));
+    }
   }, [me.data, router]);
 
   return (

@@ -29,9 +29,10 @@ export const datasetKeys = {
 const ACTIVE = new Set(["pending", "queued", "ingesting", "profiling", "processing", "running"]);
 export const isDatasetProcessing = (d: Pick<Dataset, "status"> | undefined) => !!d && ACTIVE.has(String(d.status));
 
-export function useDatasets(org: string) {
+export function useDatasets(org: string, enabled = true) {
   return useQuery({
     queryKey: datasetKeys.list(org),
+    enabled,
     queryFn: async ({ signal }) =>
       unwrapList(await api.get<Dataset[] | Paginated<Dataset>>(`${o(org)}/datasets`, { signal, query: { limit: 200 } })),
     // Keep the list fresh while any dataset is still being processed.

@@ -11,7 +11,8 @@ import { AlertCircle, ArrowRight, Eye, EyeOff, Mail } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { api, isApiError } from "@/lib/api";
+import { triggerTopLoader } from "@/components/shell/top-loader";
+import { api, ensureCsrf, isApiError } from "@/lib/api";
 import { describeError } from "@/lib/errors";
 import { authKeys, useLogin, useMe } from "@/lib/queries/auth";
 import { homeFor, safeNext } from "@/lib/routing";
@@ -63,22 +64,51 @@ export function LoginForm() {
   const qc = useQueryClient();
   const login = useLogin();
   const me = useMe();
+  const [redirecting, setRedirecting] = React.useState(false);
+  const redirectedRef = React.useRef(false);
   const [formError, setFormError] = React.useState<{ title: string; description?: string } | null>(null);
   const form = useForm<Values>({ resolver: zodResolver(schema), defaultValues: { email: "", password: "" } });
 
+  // Pre-warm CSRF token cookie + dashboard route chunk while the user enters credentials.
+  React.useEffect(() => {
+    void ensureCsrf();
+    const conn = (navigator as { connection?: { saveData?: boolean } }).connection;
+    if (!conn?.saveData && typeof router.prefetch === "function") {
+      let lastOrg: string | null = null;
+      try {
+        lastOrg = window.localStorage.getItem("cortix:last-org");
+      } catch {
+        /* ignore */
+      }
+      router.prefetch(next ?? `/o/${lastOrg || "_"}/dashboard`);
+    }
+  }, [router, next]);
+
   // Already signed in (valid session): skip the form.
   React.useEffect(() => {
-    if (me.data) router.replace(next ?? homeFor(me.data));
+    if (me.data && !redirectedRef.current) {
+      redirectedRef.current = true;
+      setRedirecting(true);
+      triggerTopLoader();
+      router.replace(next ?? homeFor(me.data));
+    }
   }, [me.data, next, router]);
 
   const onSubmit = form.handleSubmit(async (values) => {
     setFormError(null);
     try {
-      await login.mutateAsync(values);
-      const fresh = await api.get<MeResponse>("/me", { silent401: true });
+      const res = await login.mutateAsync(values);
+      const fresh: MeResponse = res.orgs
+        ? { user: res.user, orgs: res.orgs }
+        : await api.get<MeResponse>("/me", { silent401: true });
+      redirectedRef.current = true;
+      setRedirecting(true);
       qc.setQueryData(authKeys.me, fresh);
+      triggerTopLoader();
       router.replace(next ?? homeFor(fresh));
     } catch (e) {
+      redirectedRef.current = false;
+      setRedirecting(false);
       if (isApiError(e) && e.errors.length) {
         for (const fe of e.errors) {
           if (fe.field === "email" || fe.field === "password") form.setError(fe.field, { message: fe.message });
@@ -114,8 +144,8 @@ export function LoginForm() {
         <Field id="password" label="Password" error={form.formState.errors.password?.message}>
           <PasswordInput autoComplete="current-password" placeholder="••••••••••" {...form.register("password")} />
         </Field>
-        <Button type="submit" size="lg" className="w-full" loading={login.isPending || form.formState.isSubmitting}>
-          Sign in <ArrowRight />
+        <Button type="submit" size="lg" className="w-full" loading={login.isPending || form.formState.isSubmitting || redirecting}>
+          {redirecting ? "Opening workspace…" : "Sign in"} <ArrowRight />
         </Button>
       </form>
       <p className="text-center text-sm text-fg-muted">

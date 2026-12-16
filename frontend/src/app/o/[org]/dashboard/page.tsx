@@ -64,9 +64,10 @@ function Unavailable({ what }: { what: string }) {
 
 export default function DashboardPage() {
   const { slug, me, org, summary, can } = useOrgContext();
-  const stats = useDataStats(slug);
+  const canDatasets = can("datasets.view");
+  const stats = useDataStats(slug, canDatasets);
   const ai = useAiStatus(slug);
-  const datasets = useDatasets(slug);
+  const datasets = useDatasets(slug, canDatasets);
   const activity = useActivity(slug);
   const insights = useInsights(slug);
   const canUsage = can("org.settings.edit") || can("audit.view");
@@ -141,7 +142,7 @@ export default function DashboardPage() {
           value={s ? formatNumber(s.datasets) : "—"}
           hint={statHint(s ? datasetsHint(s) : null)}
           delta={datasetsDelta !== null ? { value: datasetsDelta, label: prev?.datasets !== null && prev?.datasets !== undefined ? "vs 7 days ago" : "last 7 days" } : null}
-          href={`/o/${slug}/data/datasets`}
+          href={can("datasets.view") ? `/o/${slug}/data/datasets` : undefined}
         />
         <StatCard
           label="Active pipelines"
@@ -150,7 +151,7 @@ export default function DashboardPage() {
           loading={stats.isLoading}
           value={s ? formatNumber(s.pipelines_active) : "—"}
           delta={pipelinesDelta !== null ? { value: pipelinesDelta, label: "vs last period" } : null}
-          href={`/o/${slug}/data/pipelines`}
+          href={can("pipelines.view") ? `/o/${slug}/data/pipelines` : undefined}
           hint={statHint(
             s ? pipelinesHint(s) : null,
           )}
@@ -162,7 +163,7 @@ export default function DashboardPage() {
           loading={stats.isLoading}
           value={avgQuality === null ? "—" : `${Math.round(avgQuality)}`}
           delta={qualityDelta !== null ? { value: qualityDelta, label: "vs last period" } : null}
-          href={`/o/${slug}/data/quality`}
+          href={can("datasets.view") ? `/o/${slug}/data/quality` : undefined}
           hint={statHint(avgQuality === null ? "No profiled datasets yet" : "Score out of 100 across profiled datasets")}
         />
         <StatCard
@@ -364,6 +365,9 @@ export default function DashboardPage() {
             insights={insights.data ?? []}
             policy={ai.data?.policy ?? org?.ai_data_policy}
             slug={slug}
+            canManagePolicy={can("org.ai_policy.consent")}
+            canViewDatasets={canDatasets}
+            canAskBi={can("bi.chat")}
           />
           {can("bi.chat") && <RecentQuestions slug={slug} q={history} />}
           <Card>
@@ -407,6 +411,7 @@ function QuickAction({
   return (
     <Link
       href={href}
+      prefetch={false}
       className="group flex items-center gap-2.5 rounded-control border border-border bg-surface px-3 py-2.5 text-sm font-medium text-fg transition-[border-color,background-color] duration-150 hover:border-border-strong hover:bg-surface-2 focus-ring"
     >
       <span className="flex size-7 items-center justify-center rounded-control bg-accent-soft text-accent-soft-fg [&_svg]:size-4">{icon}</span>
@@ -427,6 +432,9 @@ function AiInsightsPanel({
   insights,
   policy,
   slug,
+  canManagePolicy,
+  canViewDatasets,
+  canAskBi,
 }: {
   loading: boolean;
   error: unknown;
@@ -434,6 +442,9 @@ function AiInsightsPanel({
   insights: Array<{ kind: string; title: string; text: string; dataset_id: string | null }>;
   policy: string | undefined;
   slug: string;
+  canManagePolicy: boolean;
+  canViewDatasets: boolean;
+  canAskBi: boolean;
 }) {
   return (
     <Card className="relative overflow-hidden">
@@ -483,11 +494,13 @@ function AiInsightsPanel({
                 : "Insights appear as datasets are profiled and analyzed."
             }
             action={
-              <Button variant="secondary" size="sm" asChild>
-                <Link href={`/o/${slug}/settings/ai-policy`}>
-                  <ShieldCheck /> Review AI policy
-                </Link>
-              </Button>
+              canManagePolicy ? (
+                <Button variant="secondary" size="sm" asChild>
+                  <Link href={`/o/${slug}/settings/ai-policy`}>
+                    <ShieldCheck /> Review AI policy
+                  </Link>
+                </Button>
+              ) : undefined
             }
           />
         ) : (
@@ -499,20 +512,26 @@ function AiInsightsPanel({
                   <span className="truncate text-sm font-medium text-fg">{ins.title}</span>
                 </div>
                 <p className="mt-1.5 text-sm text-fg-muted">{ins.text}</p>
-                {ins.dataset_id && (
+                {ins.dataset_id && (canViewDatasets || canAskBi) && (
                   <span className="mt-1.5 flex flex-wrap gap-3">
-                    <Link
-                      href={`/o/${slug}/data/datasets/${ins.dataset_id}`}
-                      className="inline-flex items-center gap-1 text-xs font-medium text-accent hover:underline"
-                    >
-                      Open dataset <ArrowRight className="size-3" />
-                    </Link>
-                    <Link
-                      href={`/o/${slug}/ask?dataset=${ins.dataset_id}`}
-                      className="inline-flex items-center gap-1 text-xs font-medium text-accent hover:underline"
-                    >
-                      Ask about it <Sparkles className="size-3" />
-                    </Link>
+                    {canViewDatasets && (
+                      <Link
+                        href={`/o/${slug}/data/datasets/${ins.dataset_id}`}
+                        prefetch={false}
+                        className="inline-flex items-center gap-1 text-xs font-medium text-accent hover:underline"
+                      >
+                        Open dataset <ArrowRight className="size-3" />
+                      </Link>
+                    )}
+                    {canAskBi && (
+                      <Link
+                        href={`/o/${slug}/ask?dataset=${ins.dataset_id}`}
+                        prefetch={false}
+                        className="inline-flex items-center gap-1 text-xs font-medium text-accent hover:underline"
+                      >
+                        Ask about it <Sparkles className="size-3" />
+                      </Link>
+                    )}
                   </span>
                 )}
               </li>

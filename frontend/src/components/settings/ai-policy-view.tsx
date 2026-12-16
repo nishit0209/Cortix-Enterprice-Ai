@@ -59,11 +59,11 @@ const ORDER: AIDataPolicy[] = ["synthetic_only", "schema_only", "aggregates_only
 
 export function AiPolicyView() {
   const { slug, can } = useOrgContext();
-  const q = useAiPolicy(slug);
+  const canConsent = can("org.ai_policy.consent");
+  const q = useAiPolicy(slug, canConsent);
   const revoke = useRevokeConsent(slug);
   const [consentOpen, setConsentOpen] = React.useState(false);
   const [revokeOpen, setRevokeOpen] = React.useState(false);
-  const canConsent = can("org.ai_policy.consent");
 
   const header = (
     <PageHeader
@@ -72,6 +72,17 @@ export function AiPolicyView() {
       description="Decide what may be sent to Gemini, Cortix's only AI provider. Every change is audited."
     />
   );
+
+  if (!canConsent) {
+    return (
+      <div className="space-y-6">
+        {header}
+        <Card>
+          <EmptyState icon={<Lock />} title="You don't have access" description="AI data policy settings are restricted to owners and admins." />
+        </Card>
+      </div>
+    );
+  }
 
   if (q.isLoading) {
     return (

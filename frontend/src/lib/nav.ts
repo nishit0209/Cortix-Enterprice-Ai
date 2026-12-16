@@ -246,7 +246,7 @@ export const NAV: NavSection[] = [
         path: "/settings/ai-policy",
         icon: ShieldCheck,
         status: "working",
-        perm: "org.view",
+        perm: "org.ai_policy.consent",
         keywords: ["gemini", "consent", "privacy"],
         summary: "Control what data may be sent to Gemini.",
       },
@@ -294,7 +294,7 @@ export const NAV: NavSection[] = [
         path: "/settings/usage",
         icon: Activity,
         status: "working",
-        perm: "org.view",
+        perm: "org.settings.edit",
         keywords: ["metrics", "consumption", "ai usage", "storage", "queries"],
         summary: "Queries, active members, storage, AI and pipeline activity over time.",
       },
@@ -304,7 +304,7 @@ export const NAV: NavSection[] = [
         path: "/settings",
         icon: Settings,
         status: "working",
-        perm: "org.view",
+        perm: "org.settings.edit",
         keywords: ["organization", "general"],
         summary: "Organization profile and preferences.",
       },
@@ -334,4 +334,19 @@ export function activeNavItem(pathname: string, org: string): NavItem | undefine
     }
   }
   return best;
+}
+
+/** Route-level permission check so restricted pages cannot be opened directly by URL. */
+export function canAccessRoute(pathname: string, org: string, can: (perm: string | string[]) => boolean): boolean {
+  const rel = pathname.replace(`/o/${org}`, "") || "/dashboard";
+  if (rel === "/dashboard" || rel === "/") return true;
+  if (rel === "/data") return can("datasets.view");
+  if (rel === "/ask/sql" || rel.startsWith("/ask/sql/")) return can("bi.sql");
+  if (rel === "/ml/new" || rel.startsWith("/ml/new/")) return can("ml.manage");
+  if (rel === "/governance" || rel.startsWith("/governance/")) {
+    return can("governance.policy.edit") || can("governance.retention.edit") || can("audit.view");
+  }
+  const item = activeNavItem(pathname, org);
+  if (!item?.perm) return true;
+  return can(item.perm);
 }

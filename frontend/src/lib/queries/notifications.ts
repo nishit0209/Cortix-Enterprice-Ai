@@ -21,7 +21,7 @@ export function useNotifications(org: string | undefined) {
     retry: 1,
     refetchInterval: NOTIFICATION_POLL_MS,
     refetchIntervalInBackground: false,
-    refetchOnWindowFocus: true,
+    refetchOnWindowFocus: false,
     queryFn: async ({ signal }): Promise<NotificationsState> => {
       const res = await api.get<ListResponse | AppNotification[]>(`${o(org!)}/notifications`, { signal, query: { limit: 30 } });
       const items = Array.isArray(res) ? res : (res.items ?? []);

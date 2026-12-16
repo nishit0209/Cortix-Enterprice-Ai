@@ -64,6 +64,7 @@ export interface Org {
   status: string;
   region: string;
   ai_data_policy: AIDataPolicy;
+  settings?: Record<string, unknown>;
   created_at: ISODate;
   role: OrgRoleKey;
   permissions: string[];
@@ -139,6 +140,7 @@ export interface Role {
   id: UUID;
   key: OrgRoleKey;
   name: string;
+  description?: string;
   is_system: boolean;
   permissions: string[];
 }

@@ -135,7 +135,7 @@ export function StatCard({
     </motion.div>
   );
   return href ? (
-    <Link href={href} className="block h-full rounded-card focus-ring">
+    <Link href={href} prefetch={false} className="block h-full rounded-card focus-ring">
       {body}
     </Link>
   ) : (
