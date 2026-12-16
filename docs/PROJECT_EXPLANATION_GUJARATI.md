@@ -132,14 +132,14 @@ cd frontend && npm ci
 ### સ્ટેપ ૨: ડેમો ડેટા લોડિંગ
 ```powershell
 cd backend
-..\.venv\Scripts\python.exe manage.py seed_demo --password "Nexora@Demo2026"
-..\.venv\Scripts\python.exe manage.py create_platform_admin --email demo@nexora.local
+..\.venv\Scripts\python.exe manage.py seed_demo 
+..\.venv\Scripts\python.exe manage.py create_platform_admin 
 ```
 
 ### સ્ટેપ ૩: સર્વર શરૂ કરવું
 * **ટર્મિનલ ૧ (બેકએન્ડ):** `manage.py runserver 8000`
 * **ટર્મિનલ ૨ (ફ્રન્ટએન્ડ):** `npm run build && npm run start`
-* બ્રાઉઝરમાં `http://localhost:3000` ખોલીને `demo@nexora.local` / `Nexora@Demo2026` થી લૉગિન કરવું.
+* બ્રાઉઝરમાં `http://localhost:3000` ખોલીને `your email` / `your password` થી લૉગિન કરવું.
 
 ---
 
