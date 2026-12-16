@@ -43,11 +43,18 @@ jobs:
         ports: ["6380:6379"]
     env:
       DJANGO_SETTINGS_MODULE: nexora.settings.test
+      POSTGRES_HOST: localhost
+      POSTGRES_PORT: "5433"
       NEXORA_APP_PASSWORD: nexora_app_dev
       NEXORA_MIGRATOR_PASSWORD: nexora_migrator_dev
       NEXORA_OPS_PASSWORD: nexora_ops_dev
       WH_LOADER_PASSWORD: wh_loader_dev
       PGPASSWORD: postgres
+      DATABASE_URL_APP: postgres://nexora_app:nexora_app_dev@localhost:5433/nexora_app
+      DATABASE_URL_MIGRATOR: postgres://nexora_migrator:nexora_migrator_dev@localhost:5433/nexora_app
+      DATABASE_URL_OPS: postgres://nexora_ops:nexora_ops_dev@localhost:5433/nexora_app
+      WH_DATABASE_URL_LOADER: postgres://wh_loader:wh_loader_dev@localhost:5433/nexora_wh
+      WH_DATABASE_URL_EXECUTOR: postgres://wh_executor:wh_loader_dev@localhost:5433/nexora_wh
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
