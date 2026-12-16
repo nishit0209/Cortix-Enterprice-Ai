@@ -5,6 +5,7 @@ import Link from "next/link";
 import { motion, useReducedMotion } from "framer-motion";
 import { Database, GitBranch, ShieldCheck, Sparkles } from "lucide-react";
 import { Logo, LogoMark } from "@/components/brand/logo";
+import { ThemeToggle } from "@/components/ui/theme-toggle";
 
 const VALUE_PROPS = [
   {
@@ -157,7 +158,8 @@ export function AuthShell({ children }: { children: React.ReactNode }) {
       </aside>
 
       {/* Form panel */}
-      <main className="flex min-h-dvh flex-col">
+      <main className="relative flex min-h-dvh flex-col">
+        <ThemeToggle className="absolute right-4 top-4 z-10" />
         <div className="flex h-16 items-center px-6 lg:hidden">
           <Link href="/" aria-label="Cortix home">
             <Logo />

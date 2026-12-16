@@ -11,6 +11,7 @@ import { Kbd } from "@/components/ui/feedback";
 import { Logo } from "@/components/brand/logo";
 import { Sidebar, SidebarNav } from "./sidebar";
 import { OrgSwitcher } from "./org-switcher";
+import { ThemeToggle } from "@/components/ui/theme-toggle";
 import { AiStatusPill } from "./ai-status-pill";
 import { NotificationCenter } from "./notification-center";
 import { UserMenu } from "./user-menu";
@@ -158,6 +159,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </span>
             </button>
             <AiStatusPill />
+            <ThemeToggle />
             <NotificationCenter />
             <UserMenu onOpenCommand={() => setCommandOpen(true)} />
           </div>

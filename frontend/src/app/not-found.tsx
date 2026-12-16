@@ -15,7 +15,7 @@ export default function NotFound() {
         <p className="max-w-sm text-sm text-fg-muted">The page you&apos;re looking for doesn&apos;t exist or has moved.</p>
       </div>
       <Button asChild>
-        <Link href="/">Go to your workspace</Link>
+        <Link href="/login">Go to your workspace</Link>
       </Button>
     </div>
   );

@@ -1,0 +1,235 @@
+/*
+ * Landing page styling. A restrained palette: neutral greys, one brand accent (indigo, from the logo) used sparingly,
+ * hairline borders and a fine grain. Light/dark follows the app-wide theme toggle (next-themes puts .dark on <html>).
+ */
+
+.page {
+  /* dark (default) */
+  --l-bg: #0a0a0b;
+  --l-bg-2: #0f0f11;
+  --l-fg: #ededef;
+  --l-fg-2: #c9c9cf;
+  --l-fg-3: #9b9ba3;
+  --l-fg-4: #6b6b74;
+  --l-line: rgba(255, 255, 255, 0.07);
+  --l-line-2: rgba(255, 255, 255, 0.13);
+  --l-tint-0: rgba(255, 255, 255, 0.015);
+  --l-tint-1: #111113;
+  --l-tint-2: #19191c;
+  --l-surface: #111113;
+  --l-panel: #0f0f11;
+  --l-chip: #141416;
+  --l-nav: rgba(10, 10, 11, 0.82);
+  --l-nav-solid: rgba(10, 10, 11, 0.97);
+  --l-accent: #8e8cff;
+  --l-accent-soft: rgba(99, 102, 241, 0.1);
+  --l-primary: #6366f1;
+  --l-primary-hover: #5457ea;
+  --l-teal: #4fd1a5;
+  --l-green: #4fd1a5;
+  --l-grid: rgba(255, 255, 255, 0.04);
+  --l-spot: rgba(255, 255, 255, 0.06);
+
+  background: var(--l-bg);
+  color: var(--l-fg);
+  overflow-x: clip;
+  transition:
+    background-color 0.3s ease,
+    color 0.3s ease;
+}
+
+:global(html:not(.dark)) .page {
+  --l-bg: #fafafa;
+  --l-bg-2: #ffffff;
+  --l-fg: #0b0b0c;
+  --l-fg-2: #2a2a2e;
+  --l-fg-3: #5c5c64;
+  --l-fg-4: #8b8b93;
+  --l-line: rgba(0, 0, 0, 0.07);
+  --l-line-2: rgba(0, 0, 0, 0.13);
+  --l-tint-0: rgba(0, 0, 0, 0.015);
+  --l-tint-1: #ffffff;
+  --l-tint-2: #f3f3f5;
+  --l-surface: #ffffff;
+  --l-panel: #ffffff;
+  --l-chip: #ffffff;
+  --l-nav: rgba(250, 250, 250, 0.85);
+  --l-nav-solid: rgba(250, 250, 250, 0.98);
+  --l-accent: #4338ca;
+  --l-accent-soft: rgba(79, 70, 229, 0.06);
+  --l-primary: #4f46e5;
+  --l-primary-hover: #4338ca;
+  --l-teal: #0f766e;
+  --l-green: #15803d;
+  --l-grid: rgba(0, 0, 0, 0.045);
+  --l-spot: rgba(67, 56, 202, 0.06);
+}
+
+/* fine film grain over the whole page: gives flat colour some texture */
+.page::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 60;
+  opacity: 0.035;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+}
+
+.grid {
+  background-image:
+    linear-gradient(var(--l-grid) 1px, transparent 1px), linear-gradient(90deg, var(--l-grid) 1px, transparent 1px);
+  background-size: 56px 56px;
+  mask-image: radial-gradient(ellipse 70% 60% at 50% 30%, #000 25%, transparent 75%);
+}
+
+/* hero colour field: three hues from the product palette, kept low so text stays the focus */
+.mesh {
+  background:
+    radial-gradient(40% 45% at 18% 18%, rgba(99, 102, 241, 0.22), transparent 70%),
+    radial-gradient(35% 40% at 84% 12%, rgba(14, 165, 233, 0.16), transparent 70%),
+    radial-gradient(40% 35% at 62% 78%, rgba(236, 72, 153, 0.1), transparent 70%),
+    radial-gradient(30% 30% at 30% 85%, rgba(245, 158, 11, 0.08), transparent 70%);
+}
+
+:global(html:not(.dark)) .mesh {
+  background:
+    radial-gradient(40% 45% at 18% 18%, rgba(99, 102, 241, 0.14), transparent 70%),
+    radial-gradient(35% 40% at 84% 12%, rgba(14, 165, 233, 0.12), transparent 70%),
+    radial-gradient(40% 35% at 62% 78%, rgba(236, 72, 153, 0.07), transparent 70%),
+    radial-gradient(30% 30% at 30% 85%, rgba(245, 158, 11, 0.07), transparent 70%);
+}
+
+/* deep navy band (same in both themes) for the security section: gives the page rhythm */
+.band {
+  --l-bg: #0b1020;
+  --l-bg-2: #0e1428;
+  --l-fg: #eef0ff;
+  --l-fg-2: #cdd3f0;
+  --l-fg-3: #9aa3c7;
+  --l-fg-4: #6f78a0;
+  --l-line: rgba(160, 170, 255, 0.1);
+  --l-line-2: rgba(160, 170, 255, 0.18);
+  --l-tint-1: rgba(255, 255, 255, 0.03);
+  --l-tint-2: rgba(255, 255, 255, 0.06);
+  --l-surface: #10162c;
+  --l-panel: #0d1326;
+  --l-accent: #a5b4fc;
+  --l-teal: #34d399;
+  --l-green: #34d399;
+  background:
+    radial-gradient(50% 60% at 85% 0%, rgba(99, 102, 241, 0.25), transparent 70%),
+    radial-gradient(40% 50% at 0% 100%, rgba(16, 185, 129, 0.12), transparent 70%), #0b1020;
+  color: var(--l-fg);
+}
+
+.ctaBand {
+  background:
+    radial-gradient(60% 80% at 100% 0%, rgba(14, 165, 233, 0.35), transparent 60%),
+    radial-gradient(50% 70% at 0% 100%, rgba(236, 72, 153, 0.25), transparent 60%),
+    linear-gradient(135deg, #4f46e5, #3730a3);
+  box-shadow: 0 30px 80px -30px rgba(79, 70, 229, 0.6);
+}
+
+.ctaGrid {
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.07) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.07) 1px, transparent 1px);
+  background-size: 40px 40px;
+  mask-image: radial-gradient(ellipse 80% 80% at 50% 50%, #000 30%, transparent 80%);
+}
+
+/* soft neutral spotlight from the top of the hero */
+.spot {
+  background: radial-gradient(ellipse 60% 45% at 50% 0%, var(--l-spot), transparent 70%);
+}
+
+/* secondary emphasis inside headings: quieter text, not a gradient */
+.gradText {
+  color: var(--l-fg-4);
+}
+
+.accentText {
+  color: var(--l-accent);
+}
+
+.float {
+  animation: float 7s ease-in-out infinite;
+}
+
+.floatSlow {
+  animation: float 9s ease-in-out infinite;
+  animation-delay: -3s;
+}
+
+@keyframes float {
+  0%,
+  100% {
+    transform: translate3d(0, 0, var(--z, 0px));
+  }
+  50% {
+    transform: translate3d(0, -10px, var(--z, 0px));
+  }
+}
+
+.marquee {
+  display: flex;
+  width: max-content;
+  animation: marquee 40s linear infinite;
+}
+
+@keyframes marquee {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+/* a single accent pulse travelling along the "how it works" line */
+.beam {
+  background: linear-gradient(90deg, transparent 0 40%, var(--l-accent) 50%, transparent 60% 100%);
+  background-size: 250% 100%;
+  animation: beam 4s linear infinite;
+}
+
+@keyframes beam {
+  from {
+    background-position: 150% 0;
+  }
+  to {
+    background-position: -50% 0;
+  }
+}
+
+.scan {
+  animation: scan 3.4s ease-in-out infinite;
+}
+
+@keyframes scan {
+  0% {
+    transform: translateY(-10%);
+    opacity: 0;
+  }
+  15% {
+    opacity: 1;
+  }
+  85% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(110%);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .float,
+  .floatSlow,
+  .marquee,
+  .beam,
+  .scan {
+    animation: none;
+  }
+}
