@@ -267,8 +267,8 @@ npm run start
 
 #### Step 7 — Log In & Explore
 Open **http://localhost:3000** and sign in:
-* 📧 **Email:** `demo@cortix.local`
-* 🔑 **Password:** `Cortix@Demo2026`
+* 📧 **Email:** 
+* 🔑 **Password:**
 
 *(If you passed `--email` or `--org-name` to `seed_demo`, use those custom credentials instead.)*
 
