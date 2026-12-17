@@ -562,7 +562,9 @@ def gen_churn(out: Path, n: int = 3000) -> dict:
         "oracle_auc": round(_auc(probs, labels), 4),
         "note": "oracle_auc uses the TRUE probabilities: a trained model should approach but not exceed it",
     }
-    (out / "churn_meta.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
+    (out / "churn_meta.json").write_text(
+        json.dumps(meta, indent=2) + "\n", encoding="utf-8", newline="\n"
+    )
     return meta
 
 
@@ -954,7 +956,7 @@ def gen_commerce(out: Path, anchor: dt.date) -> dict:
         ),
     }
     (out / "commerce_meta.json").write_text(
-        json.dumps(meta, indent=1, sort_keys=True) + "\n", encoding="utf-8"
+        json.dumps(meta, indent=1, sort_keys=True) + "\n", encoding="utf-8", newline="\n"
     )
     return {
         "customers": len(customers),
@@ -1014,6 +1016,7 @@ def _fixed_zipinfo(name: str) -> zipfile.ZipInfo:
     zi = zipfile.ZipInfo(name, date_time=(2026, 1, 1, 0, 0, 0))  # fixed timestamp => byte-identical output
     zi.compress_type = zipfile.ZIP_DEFLATED
     zi.external_attr = 0o644 << 16
+    zi.create_system = 3  # fixed "made on Unix" marker; the default differs on Windows (0) => different bytes
     return zi
 
 
@@ -1121,7 +1124,7 @@ def generate(out: Path = DEFAULT_OUT, anchor: dt.date | None = None, only: list[
     }
     if not only:
         (out / "MANIFEST.json").write_text(
-            json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+            json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8", newline="\n"
         )
     return manifest
 

@@ -31,19 +31,19 @@
     },
     "adversarial/zip_bomb.xlsx": {
       "bytes": 230510,
-      "sha256": "b0e6710155d27b65a623b666682607f6ac9e10d7209a3806cad6a0a0818fa358"
+      "sha256": "eaae344cc66535a34bc7988a2a29249385ea1335665d0659913c2dd683b80a52"
     },
     "churn.csv": {
       "bytes": 131555,
       "sha256": "57d2b5ddca1646b5ebcb43db23fd0b226990c7b3f84bdc16d4b2477ec495f063"
     },
     "churn_meta.json": {
-      "bytes": 420,
-      "sha256": "094eafc670ae0a4f7b2a5fe923821071272b697c01aa7907e5dd343cf497f1ac"
+      "bytes": 404,
+      "sha256": "f5b35e438faea2e603ba5f08cc5dfe9229431f889fd6f42de717488ae895b948"
     },
     "commerce_meta.json": {
-      "bytes": 112809,
-      "sha256": "3d3d02d871681b0fe1a3a0de9aa7c755bd80236fafdc700524a4178075b9b3d3"
+      "bytes": 107853,
+      "sha256": "6a174bebd42e3781df2837c046e0f43c8e475ddd05c88ba73b7112de25a5424f"
     },
     "customers.csv": {
       "bytes": 92833,
