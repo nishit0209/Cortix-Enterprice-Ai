@@ -15,7 +15,7 @@ import { triggerTopLoader } from "@/components/shell/top-loader";
 import { api, ensureCsrf, isApiError } from "@/lib/api";
 import { describeError } from "@/lib/errors";
 import { authKeys, useLogin, useMe } from "@/lib/queries/auth";
-import { homeFor, safeNext } from "@/lib/routing";
+import { homeFor, navigateAfterAuth, safeNext } from "@/lib/routing";
 import type { MeResponse } from "@/lib/types";
 
 const schema = z.object({
@@ -69,20 +69,11 @@ export function LoginForm() {
   const [formError, setFormError] = React.useState<{ title: string; description?: string } | null>(null);
   const form = useForm<Values>({ resolver: zodResolver(schema), defaultValues: { email: "", password: "" } });
 
-  // Pre-warm CSRF token cookie + dashboard route chunk while the user enters credentials.
+  // Pre-warm the CSRF cookie while the user enters credentials. Do NOT prefetch app routes here: while signed out the
+  // middleware answers them with a redirect to /login, and the router would reuse that cached redirect after sign-in.
   React.useEffect(() => {
     void ensureCsrf();
-    const conn = (navigator as { connection?: { saveData?: boolean } }).connection;
-    if (!conn?.saveData && typeof router.prefetch === "function") {
-      let lastOrg: string | null = null;
-      try {
-        lastOrg = window.localStorage.getItem("cortix:last-org");
-      } catch {
-        /* ignore */
-      }
-      router.prefetch(next ?? `/o/${lastOrg || "_"}/dashboard`);
-    }
-  }, [router, next]);
+  }, []);
 
   // Already signed in (valid session): skip the form.
   React.useEffect(() => {
@@ -90,7 +81,7 @@ export function LoginForm() {
       redirectedRef.current = true;
       setRedirecting(true);
       triggerTopLoader();
-      router.replace(next ?? homeFor(me.data));
+      navigateAfterAuth(router, next ?? homeFor(me.data));
     }
   }, [me.data, next, router]);
 
@@ -105,7 +96,7 @@ export function LoginForm() {
       setRedirecting(true);
       qc.setQueryData(authKeys.me, fresh);
       triggerTopLoader();
-      router.replace(next ?? homeFor(fresh));
+      navigateAfterAuth(router, next ?? homeFor(fresh));
     } catch (e) {
       redirectedRef.current = false;
       setRedirecting(false);

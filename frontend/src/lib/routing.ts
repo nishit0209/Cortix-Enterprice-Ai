@@ -18,6 +18,19 @@ export function rememberOrg(slug: string) {
   }
 }
 
+/**
+ * After a successful sign-in, client-side navigation can be served a stale router-cache entry that still says
+ * "redirect to /login" (cached while the visitor was signed out). If we are still on an auth page shortly after
+ * navigating, fall back to a full page load: the session cookie is set, so the server lets the visitor in.
+ */
+export function navigateAfterAuth(router: { replace: (href: string) => void }, target: string, fallbackMs = 3000) {
+  router.replace(target);
+  window.setTimeout(() => {
+    const path = window.location.pathname;
+    if (path.startsWith("/login") || path.startsWith("/signup")) window.location.assign(target);
+  }, fallbackMs);
+}
+
 /** Where a signed-in user lands: last used org, else first org, else onboarding. */
 export function homeFor(me: MeResponse): string {
   if (!me.orgs.length) return "/onboarding";

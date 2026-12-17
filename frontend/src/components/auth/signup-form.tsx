@@ -15,7 +15,7 @@ import { triggerTopLoader } from "@/components/shell/top-loader";
 import { ensureCsrf, isApiError } from "@/lib/api";
 import { describeError } from "@/lib/errors";
 import { authKeys, useSignup } from "@/lib/queries/auth";
-import { rememberOrg, safeNext } from "@/lib/routing";
+import { navigateAfterAuth, rememberOrg, safeNext } from "@/lib/routing";
 import { cn } from "@/lib/utils";
 import { FormAlert, PasswordInput } from "./login-form";
 
@@ -53,13 +53,10 @@ export function SignupForm() {
   });
   const password = form.watch("password");
 
+  // Pre-warm the CSRF cookie only (no app-route prefetch while signed out: it would cache a redirect to /login).
   React.useEffect(() => {
     void ensureCsrf();
-    const conn = (navigator as { connection?: { saveData?: boolean } }).connection;
-    if (!conn?.saveData && typeof router.prefetch === "function") {
-      router.prefetch(next ?? "/o/_/dashboard");
-    }
-  }, [router, next]);
+  }, []);
 
   const onSubmit = form.handleSubmit(async (values) => {
     setFormError(null);
@@ -72,7 +69,7 @@ export function SignupForm() {
       });
       setRedirecting(true);
       triggerTopLoader();
-      router.replace(next ?? `/o/${res.org.slug}/dashboard`);
+      navigateAfterAuth(router, next ?? `/o/${res.org.slug}/dashboard`);
     } catch (e) {
       setRedirecting(false);
       let mapped = false;
