@@ -296,6 +296,33 @@ describe("PSI colour thresholds", () => {
     expect(quiet.alert).toBe(false);
     expect(quiet.features[0].level).toBe("stable");
   });
+
+  it("reads the real monitoring API shape: live `drift` first, then the newest saved report", () => {
+    // Shape of GET /ml/models/{id}/monitoring (apps.ml.serving.monitoring): live drift + saved reports.
+    const live = mapMonitoring({
+      serving_version: 3,
+      drift: {
+        features: { age: { psi: 8.39, status: "alert", rows: 300 }, city: { psi: 0.06, status: "stable", rows: 300 } },
+        prediction_psi: 4.42, max_psi: 8.39, rows: 300, status: "alert", alerts: [{ feature: "age" }],
+        window_days: 7, n_predictions: 1, n_rows: 300, window_start: "2026-12-10T14:00:00Z",
+      },
+      reports: [],
+      performance: null,
+    });
+    expect(live.features.map((f) => [f.feature, f.level])).toEqual([["age", "significant"], ["city", "stable"]]);
+    expect(live.alert).toBe(true);
+    expect(live.prediction_psi).toBe(4.42);
+    expect(live.predictions_count).toBe(1);
+    expect(live.window.start).toBe("2026-12-10T14:00:00Z");
+
+    // Too few recent rows for live PSI -> fall back to the newest saved hourly report.
+    const saved = mapMonitoring({
+      drift: { features: { age: { psi: null, status: "insufficient_data", rows: 10 } }, prediction_psi: null, alerts: [] },
+      reports: [{ feature_psi: { age: { psi: 0.15 } }, prediction_psi: 0.02, alerts: [] }],
+    });
+    expect(saved.features).toEqual([{ feature: "age", psi: 0.15, level: "moderate" }]);
+    expect(saved.alert).toBe(false);
+  });
 });
 
 describe("algorithm catalog", () => {

@@ -702,7 +702,13 @@ export const PSI_TONE: Record<PsiLevel, { tone: "success" | "warning" | "danger"
 
 export function mapMonitoring(raw: unknown): Monitoring {
   const m = isObj(raw) ? raw : {};
-  const report = isObj(m.latest) ? m.latest : isObj(m.report) ? m.report : m;
+  // The API (GET /ml/models/{id}/monitoring) sends live drift under `drift` (features: {name: {psi, status}}) and the
+  // saved hourly reports under `reports` (newest first, `feature_psi`). Prefer live drift once it has PSI values,
+  // then the newest saved report; `latest` / `report` / a flat body are older shapes kept for compatibility.
+  const live = isObj(m.drift) ? m.drift : null;
+  const saved = Array.isArray(m.reports) && isObj(m.reports[0]) ? m.reports[0] : null;
+  const report = isObj(m.latest) ? m.latest : isObj(m.report) ? m.report
+    : live && hasPsiValues(live) ? live : saved ?? live ?? m;
   const psiRaw = pick(report, "feature_psi", "psi", "features");
   let features: FeatureDrift[] = [];
   if (isObj(psiRaw)) {
@@ -729,6 +735,7 @@ export function mapMonitoring(raw: unknown): Monitoring {
     if (bins.length) prediction_distribution = bins.map((b, i) => ({ bin: String(b), reference: num(ref[i]), current: num(cur[i]) }));
     else if (Array.isArray(pd.items)) prediction_distribution = mapBins(pd.items);
   } else if (Array.isArray(pd)) prediction_distribution = mapBins(pd);
+  if (prediction_psi === null) prediction_psi = num(report.prediction_psi);
 
   const win = isObj(m.window) ? m.window : report;
   return {
@@ -736,10 +743,17 @@ export function mapMonitoring(raw: unknown): Monitoring {
     features,
     prediction_distribution,
     prediction_psi,
-    performance: numericRecord(pick(report, "performance")),
-    alert: report.alert === true || features.some((f) => f.level === "significant"),
-    predictions_count: num(pick(m, "predictions_count", "n_predictions") ?? report.predictions_count),
+    performance: numericRecord(pick(report, "performance") ?? m.performance),
+    alert: report.alert === true || (Array.isArray(report.alerts) && report.alerts.length > 0)
+      || features.some((f) => f.level === "significant"),
+    predictions_count: num(pick(m, "predictions_count", "n_predictions") ?? pick(report, "predictions_count", "n_predictions")),
   };
+}
+
+function hasPsiValues(r: Record<string, unknown>): boolean {
+  const f = pick(r, "feature_psi", "psi", "features");
+  if (isObj(f)) return Object.values(f).some((v) => num(isObj(v) ? v.psi : v) !== null);
+  return arr(f).some((v) => isObj(v) && num(v.psi) !== null);
 }
 
 function mapBins(items: unknown[]): Monitoring["prediction_distribution"] {
