@@ -108,6 +108,16 @@ function ReportBody({ data }: { data: Report }) {
         </div>
       </div>
 
+      {data.rules_changed && (
+        <div role="status" className="flex items-start gap-3 rounded-card border border-warning/40 bg-warning-soft p-4 text-sm text-warning">
+          <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
+          <p>
+            The retention rules were changed after this scoring run. Risk groups, actions and offers below still use the
+            old rules: run <span className="font-medium">Score customers</span> again to apply the new ones.
+          </p>
+        </div>
+      )}
+
       {sentence && (
         <div className="flex items-start gap-3 rounded-card border border-border bg-surface-2 p-4 text-sm">
           <TrendingDown className="mt-0.5 size-4 shrink-0 text-danger" aria-hidden />

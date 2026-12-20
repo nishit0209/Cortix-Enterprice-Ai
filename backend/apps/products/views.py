@@ -15,6 +15,8 @@ GET    /products/runs[/{id}]                   products.view
 GET    /products/matches?status=pending_review products.review
 GET    /products/matches/{id}                  products.review
 POST   /products/matches/{id}/decision         products.review   {decision: confirm|reject, note?}
+POST   /products/matches/{id}/undo             products.review   reviewed pair back to the queue (split if needed)
+POST   /products/matches/bulk-decision         products.review   {ids: [...<=200], decision: confirm|reject}
 GET    /products/corrections?status=proposed   products.review
 POST   /products/corrections                   products.manage   {master_id, field, value, reason?}
 POST   /products/corrections/{id}/decision     products.review   {decision: approve|reject, note?} applied on approve
@@ -62,9 +64,9 @@ class _View(TenantAPIView):
 class _Paged(_View):
     ordering = "-created_at"
 
-    def page(self, request, qs, render, *, many=False):
+    def page(self, request, qs, render, *, many=False, ordering=None):
         paginator = DefaultCursorPagination()
-        paginator.ordering = self.ordering
+        paginator.ordering = ordering or self.ordering
         items = paginator.paginate_queryset(qs, request, view=self)
         data = render(list(items)) if many else [render(o) for o in items]
         return paginator.get_paginated_response(data)
@@ -176,6 +178,9 @@ class MatchListView(_Paged):
         st = request.query_params.get("status")
         if st:
             qs = qs.filter(status__in=st.split(","))
+        if request.query_params.get("order") == "recent":  # latest decisions first (undo list)
+            qs = qs.filter(decided_at__isnull=False)
+            return self.page(request, qs, services.matches_payload, many=True, ordering=("-decided_at", "-created_at"))
         return self.page(request, qs, services.matches_payload, many=True)
 
 
@@ -195,6 +200,23 @@ class MatchDecisionView(_View):
         match = services.decide_match(match, str(data.get("decision") or ""), user_id=request.user.pk,
                                       request=request, note=str(data.get("note") or ""))
         return Response(services.matches_payload([match])[0])
+
+
+class MatchUndoView(_View):
+    required_permissions = {"post": "products.review"}
+
+    def post(self, request, pk, **kwargs):
+        match = services.undo_match(_get(ProductMatch, pk), user_id=request.user.pk, request=request)
+        return Response(services.matches_payload([match])[0])
+
+
+class MatchBulkDecisionView(_View):
+    required_permissions = {"post": "products.review"}
+
+    def post(self, request, **kwargs):
+        data = request.data if isinstance(request.data, dict) else {}
+        return Response(services.decide_matches(data.get("ids"), str(data.get("decision") or ""),
+                                                user_id=request.user.pk, request=request))
 
 
 class CorrectionListView(_Paged):

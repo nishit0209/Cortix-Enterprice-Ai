@@ -122,7 +122,22 @@ export const productKeys = {
   matches: (org: string) => ["org", org, "products", "matches"] as const,
   corrections: (org: string) => ["org", org, "products", "corrections"] as const,
   search: (org: string, q: string, brand: string, category: string) => ["org", org, "products", "search", q, brand, category] as const,
+  settings: (org: string) => ["org", org, "products", "settings"] as const,
 };
+
+export const MATCH_WEIGHT_KEYS = ["name", "sku", "size", "price", "brand"] as const;
+export type MatchWeightKey = (typeof MATCH_WEIGHT_KEYS)[number];
+
+export interface ProductSettings {
+  auto_threshold: number;
+  review_threshold: number;
+  weights: Record<MatchWeightKey, number>;
+  brand_aliases: Record<string, string>;
+  defaults: { auto_threshold: number; review_threshold: number; weights: Record<MatchWeightKey, number> };
+}
+
+/** Server-side limit of one bulk review call (`apps/products/services.BULK_LIMIT`). */
+export const BULK_MATCH_LIMIT = 200;
 
 export const PRODUCT_FIELDS = ["sku", "name", "brand", "category", "price", "pack_size", "unit", "external_id"] as const;
 export const CORRECTABLE_FIELDS = ["name", "brand", "category", "size", "price", "sku"] as const;
@@ -143,8 +158,10 @@ export function useProductRuns(org: string) {
   return useCursorList<ProductRun>(productKeys.runs(org), `${o(org)}/runs`, { limit: 20 });
 }
 
+/** `status` "recent" = decisions a reviewer made, newest first (the list the Undo button works from). */
 export function useProductMatches(org: string, status: string, enabled = true) {
-  return useCursorList<ProductMatch>(productKeys.matches(org), `${o(org)}/matches`, { query: { status }, limit: 20, enabled });
+  const query = status === "recent" ? { status: "confirmed,rejected", order: "recent" } : { status };
+  return useCursorList<ProductMatch>(productKeys.matches(org), `${o(org)}/matches`, { query, limit: 20, enabled });
 }
 
 export function useProductCorrections(org: string, status: string, enabled = true) {
@@ -191,6 +208,70 @@ export function useDecideProductMatch(org: string) {
       api.post<ProductMatch>(`${o(org)}/matches/${id}/decision`, { decision, note: note || undefined }),
     onSuccess: inv,
   });
+}
+
+export function useUndoProductMatch(org: string) {
+  const inv = useInvalidate(org);
+  return useMutation({ mutationFn: (id: string) => api.post<ProductMatch>(`${o(org)}/matches/${id}/undo`, {}), onSuccess: inv });
+}
+
+export function useBulkDecideProductMatches(org: string) {
+  const inv = useInvalidate(org);
+  return useMutation({
+    mutationFn: ({ ids, decision }: { ids: string[]; decision: "confirm" | "reject" }) =>
+      api.post<{ decided: number; skipped: number }>(`${o(org)}/matches/bulk-decision`, { ids, decision }),
+    onSuccess: inv,
+  });
+}
+
+export function useProductSettings(org: string) {
+  return useQuery({ queryKey: productKeys.settings(org), retry, queryFn: ({ signal }) => api.get<ProductSettings>(`${o(org)}/settings`, { signal }) });
+}
+
+export function useUpdateProductSettings(org: string) {
+  const inv = useInvalidate(org);
+  return useMutation({
+    mutationFn: (body: Partial<Pick<ProductSettings, "auto_threshold" | "review_threshold" | "weights" | "brand_aliases">>) =>
+      api.patch<ProductSettings>(`${o(org)}/settings`, body),
+    onSuccess: inv,
+  });
+}
+
+/** Checks the matching form before it is sent; returns a message or null. Same rules as the server. */
+export function settingsError(auto: number, review: number, weights: Record<string, number>): string | null {
+  if (![auto, review].every(Number.isFinite)) return "Enter both thresholds.";
+  if (!(review > 0 && review < auto && auto <= 1)) return "The review threshold must be above 0 and below the auto-merge threshold (at most 100%).";
+  const vals = Object.values(weights);
+  if (vals.some((v) => !Number.isFinite(v) || v < 0 || v > 10)) return "Each weight must be a number from 0 to 10.";
+  if (vals.reduce((a, v) => a + v, 0) <= 0) return "At least one weight must be above 0.";
+  return null;
+}
+
+/** Each signal's share of the score, in percent (weights are relative, so 2/1/1 means 50/25/25). */
+export function weightShares(weights: Record<string, number>): Record<string, number> {
+  const total = Object.values(weights).reduce((a, v) => a + (Number.isFinite(v) && v > 0 ? v : 0), 0);
+  const out: Record<string, number> = {};
+  for (const [k, v] of Object.entries(weights)) out[k] = total > 0 && v > 0 ? Math.round((v / total) * 100) : 0;
+  return out;
+}
+
+/** Brand aliases as editable lines "alias = brand", and back. Blank or malformed lines are reported, not dropped silently. */
+export function aliasesToText(aliases: Record<string, string>): string {
+  return Object.entries(aliases).map(([k, v]) => `${k} = ${v}`).join("\n");
+}
+
+export function textToAliases(text: string): { aliases: Record<string, string>; bad: number[] } {
+  const aliases: Record<string, string> = {};
+  const bad: number[] = [];
+  text.split(/\r?\n/).forEach((line, i) => {
+    if (!line.trim()) return;
+    const at = line.indexOf("=");
+    const k = at > 0 ? line.slice(0, at).trim() : "";
+    const v = at > 0 ? line.slice(at + 1).trim() : "";
+    if (!k || !v) bad.push(i + 1);
+    else aliases[k] = v;
+  });
+  return { aliases, bad };
 }
 
 export function useDecideCorrection(org: string) {

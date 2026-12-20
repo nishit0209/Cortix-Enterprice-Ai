@@ -185,11 +185,21 @@ export const CATEGORY_LABELS: Record<StepCategory, string> = {
   documents: "Documents",
 };
 
-export const TRIGGER_EVENTS = [
-  { value: "dataset.ingest_finished", label: "A dataset finished ingesting" },
-  { value: "pipeline.run_succeeded", label: "A pipeline run succeeded" },
-  { value: "pipeline.run_failed", label: "A pipeline run failed" },
-  { value: "document.processed", label: "A document was processed" },
+/** What an event trigger can be narrowed to: the payload field it matches and where its choices come from. */
+export type EventFilterSource = "pipelines" | "datasets" | "collections" | "models";
+
+export interface TriggerEvent {
+  value: string;
+  label: string;
+  filter?: { key: string; source: EventFilterSource; label: string; any: string };
+}
+
+export const TRIGGER_EVENTS: TriggerEvent[] = [
+  { value: "dataset.ingest_finished", label: "A dataset finished ingesting", filter: { key: "dataset_id", source: "datasets", label: "Dataset", any: "Any dataset" } },
+  { value: "pipeline.run_succeeded", label: "A pipeline run succeeded", filter: { key: "pipeline_id", source: "pipelines", label: "Pipeline", any: "Any pipeline" } },
+  { value: "pipeline.run_failed", label: "A pipeline run failed", filter: { key: "pipeline_id", source: "pipelines", label: "Pipeline", any: "Any pipeline" } },
+  { value: "document.processed", label: "A document was processed", filter: { key: "collection_id", source: "collections", label: "Collection", any: "Any collection" } },
+  { value: "model.drift_detected", label: "A model's data drifted", filter: { key: "model_id", source: "models", label: "Model", any: "Any model" } },
 ];
 
 function categoryOf(kind: string): StepCategory {

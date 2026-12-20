@@ -51,6 +51,14 @@ def test_signup_creates_user_org_and_session(anon_client):
     assert [o["slug"] for o in me.json()["orgs"]] == [org["slug"]]
 
 
+def test_signup_can_be_closed_for_a_private_installation(anon_client, settings):
+    settings.SIGNUP_ENABLED = False
+    body = signup_body()
+    r = anon_client.post(SIGNUP, body, format="json")
+    assert r.status_code == 403 and r.json()["code"] == "signup_disabled"
+    assert not User.objects.filter(email=body["email"]).exists()
+
+
 def test_signup_duplicate_email_is_case_insensitive(anon_client):
     make_user(email="dup.user@example.test")
     r = anon_client.post(SIGNUP, signup_body(email="Dup.User@Example.test"), format="json")

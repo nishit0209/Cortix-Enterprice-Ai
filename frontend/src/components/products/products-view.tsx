@@ -3,20 +3,21 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, Boxes, Check, Database, GitMerge, HelpCircle, Info, Lightbulb, Plus, RefreshCw, Search, Sparkles, Split, Trash2, Wand2, X } from "lucide-react";
+import { AlertTriangle, Boxes, Check, Database, GitMerge, HelpCircle, Info, Lightbulb, Plus, RefreshCw, Search, Settings2, Sparkles, Split, Trash2, Undo2, Wand2, X } from "lucide-react";
 import { toast } from "sonner";
 import { useOrgContext } from "@/components/shell/org-context";
 import { DatasetPicker } from "@/components/ask/dataset-picker";
 import { JobProgress } from "@/components/jobs/job-progress";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { DataTable, type DataTableColumn } from "@/components/ui/data-table";
 import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader } from "@/components/ui/dialog";
 import { EmptyState, Skeleton } from "@/components/ui/feedback";
 import { Field } from "@/components/ui/field";
-import { Input } from "@/components/ui/input";
+import { Input, Textarea } from "@/components/ui/input";
 import { PageHeader } from "@/components/ui/page-header";
 import { Pager } from "@/components/ui/pager";
 import { StatCard } from "@/components/ui/stat-card";
@@ -28,8 +29,17 @@ import { useTabParam } from "@/lib/use-tab-param";
 import { explainProductMatch } from "@/lib/match-explain";
 import { useDatasets } from "@/lib/queries/datasets";
 import {
+  aliasesToText,
+  MATCH_WEIGHT_KEYS,
   PRODUCT_FIELDS,
   searchModeMessage,
+  settingsError,
+  textToAliases,
+  useBulkDecideProductMatches,
+  useProductSettings,
+  useUndoProductMatch,
+  useUpdateProductSettings,
+  weightShares,
   useCreateProductSource,
   useDecideCorrection,
   useDecideProductMatch,
@@ -44,6 +54,7 @@ import {
   type ProductCorrection,
   type ProductMaster,
   type ProductMatch,
+  type ProductSettings,
   type ProductSource,
 } from "@/lib/queries/products";
 import { cn, formatFraction, formatNumber, formatRelative, titleCase } from "@/lib/utils";
@@ -60,7 +71,7 @@ function useDebounced(value: string, ms = 300) {
   return v;
 }
 
-const PRODUCT_TABS = ["products", "search", "matches", "corrections", "sources", "runs"] as const;
+const PRODUCT_TABS = ["products", "search", "matches", "corrections", "sources", "runs", "settings"] as const;
 
 export function ProductsView() {
   const { slug, can } = useOrgContext();
@@ -154,6 +165,9 @@ export function ProductsView() {
           <TabsTrigger value="runs">
             <RefreshCw /> Runs
           </TabsTrigger>
+          <TabsTrigger value="settings">
+            <Settings2 /> Matching settings
+          </TabsTrigger>
         </TabsList>
         <TabsContent value="products">
           <MasterList />
@@ -189,8 +203,130 @@ export function ProductsView() {
             </CardContent>
           </Card>
         </TabsContent>
+        <TabsContent value="settings">
+          <MatchingSettings canEdit={canManage} />
+        </TabsContent>
       </Tabs>
     </div>
+  );
+}
+
+const WEIGHT_LABEL: Record<string, string> = {
+  name: "Product name",
+  sku: "SKU / item code",
+  size: "Pack size",
+  price: "Price",
+  brand: "Brand",
+};
+
+const pct = (v: number) => Math.round(v * 1000) / 10;
+
+/** Matching thresholds, signal weights and brand aliases (GET/PATCH /products/settings). Applies on the next run. */
+function MatchingSettings({ canEdit }: { canEdit: boolean }) {
+  const { slug } = useOrgContext();
+  const settings = useProductSettings(slug);
+  const save = useUpdateProductSettings(slug);
+  const [auto, setAuto] = React.useState("");
+  const [review, setReview] = React.useState("");
+  const [weights, setWeights] = React.useState<Record<string, string>>({});
+  const [aliases, setAliases] = React.useState("");
+  const load = React.useCallback((d: ProductSettings, useDefaults = false) => {
+    const src = useDefaults ? d.defaults : d;
+    setAuto(String(pct(src.auto_threshold)));
+    setReview(String(pct(src.review_threshold)));
+    setWeights(Object.fromEntries(MATCH_WEIGHT_KEYS.map((k) => [k, String(src.weights[k] ?? 0)])));
+    if (!useDefaults) setAliases(aliasesToText(d.brand_aliases));
+  }, []);
+  React.useEffect(() => {
+    if (settings.data) load(settings.data);
+  }, [settings.data, load]);
+  if (settings.isError) return <Card><ModuleError error={settings.error} what="Matching settings" onRetry={() => void settings.refetch()} /></Card>;
+  if (!settings.data) return <Skeleton className="h-96 rounded-card" />;
+  const numWeights = Object.fromEntries(
+    MATCH_WEIGHT_KEYS.map((k) => [k, (weights[k] ?? "").trim() === "" ? NaN : Number(weights[k])]),
+  ) as ProductSettings["weights"];
+  const autoN = Number(auto) / 100;
+  const reviewN = Number(review) / 100;
+  const parsed = textToAliases(aliases);
+  const problem =
+    auto.trim() === "" || review.trim() === ""
+      ? "Enter both thresholds."
+      : settingsError(autoN, reviewN, numWeights) ?? (parsed.bad.length ? `Brand aliases: line ${parsed.bad.join(", ")} needs the form “alias = brand”.` : null);
+  const shares = weightShares(numWeights);
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (problem) return;
+    try {
+      await save.mutateAsync({ auto_threshold: autoN, review_threshold: reviewN, weights: numWeights, brand_aliases: parsed.aliases });
+      toast.success("Matching settings saved. Run “Normalize & match” to apply them.");
+    } catch (err) {
+      toast.error(errorMessage(err));
+    }
+  };
+  return (
+    <form onSubmit={submit} className="space-y-4">
+      <Card>
+        <CardHeader
+          title="When are two records the same product?"
+          description="Every pair of records gets a match score from 0 to 100%. These two lines decide what happens to it. Changes apply on the next “Normalize & match” run; decisions a reviewer already made are kept."
+        />
+        <CardContent className="space-y-4">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field id="ps-auto" label="Merge automatically at or above (%)" hint={`Default ${pct(settings.data.defaults.auto_threshold)}%. Higher = fewer automatic merges, more pairs to review.`}>
+              <Input type="number" min={1} max={100} step={0.5} value={auto} onChange={(e) => setAuto(e.target.value)} disabled={!canEdit} />
+            </Field>
+            <Field id="ps-review" label="Send to review at or above (%)" hint={`Default ${pct(settings.data.defaults.review_threshold)}%. Pairs below this are treated as different products.`}>
+              <Input type="number" min={1} max={99} step={0.5} value={review} onChange={(e) => setReview(e.target.value)} disabled={!canEdit} />
+            </Field>
+          </div>
+          {Number.isFinite(autoN) && Number.isFinite(reviewN) && reviewN < autoN && (
+            <ul className="grid gap-1.5 text-sm sm:grid-cols-3" aria-label="What each score range does">
+              <li className="rounded-md border border-success/30 bg-success-soft px-3 py-2 text-success">{auto}% – 100%: merged automatically</li>
+              <li className="rounded-md border border-warning/40 bg-warning-soft px-3 py-2 text-warning">{review}% – below {auto}%: a person reviews</li>
+              <li className="rounded-md border border-border bg-surface-2 px-3 py-2 text-fg-muted">below {review}%: kept separate</li>
+            </ul>
+          )}
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader
+          title="How much each signal counts"
+          description="Weights are relative (0–10): 2 counts twice as much as 1. Fixed safety rules still apply on top: a different pack size is never merged, and different brands score at most 50%."
+        />
+        <CardContent>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+            {MATCH_WEIGHT_KEYS.map((k) => (
+              <Field key={k} id={`ps-w-${k}`} label={WEIGHT_LABEL[k]} hint={`${shares[k] ?? 0}% of the score · default ${settings.data.defaults.weights[k]}`}>
+                <Input type="number" min={0} max={10} step={0.05} value={weights[k] ?? ""} onChange={(e) => setWeights((w) => ({ ...w, [k]: e.target.value }))} disabled={!canEdit} />
+              </Field>
+            ))}
+          </div>
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader title="Brand aliases" description="One per line, written “alias = brand”, for spellings suppliers use for the same brand (e.g. Sahyadri Ltd = Sahyadri)." />
+        <CardContent>
+          <Field id="ps-aliases" label="Aliases" hint={`${Object.keys(parsed.aliases).length} alias${Object.keys(parsed.aliases).length === 1 ? "" : "es"}`}>
+            <Textarea rows={5} value={aliases} onChange={(e) => setAliases(e.target.value)} disabled={!canEdit} className="font-mono text-xs" />
+          </Field>
+        </CardContent>
+      </Card>
+      {canEdit ? (
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {problem && <p className="mr-auto text-sm text-danger" role="alert">{problem}</p>}
+          <Button type="button" variant="ghost" onClick={() => load(settings.data!, true)}>
+            Reset thresholds and weights to defaults
+          </Button>
+          <Button type="submit" loading={save.isPending} disabled={!!problem}>
+            Save settings
+          </Button>
+        </div>
+      ) : (
+        <p className="flex items-center gap-1.5 text-sm text-fg-muted">
+          <Info className="size-4" aria-hidden /> Only users who manage Product 360 can change these settings.
+        </p>
+      )}
+    </form>
   );
 }
 
@@ -326,44 +462,134 @@ function MatchReview() {
   const { slug } = useOrgContext();
   const [status, setStatus] = React.useState("pending_review");
   const list = useProductMatches(slug, status);
+  const bulk = useBulkDecideProductMatches(slug);
+  const [selected, setSelected] = React.useState<Set<string>>(new Set());
+  const [ask, setAsk] = React.useState<"confirm" | "reject" | null>(null);
+  const pendingView = status === "pending_review";
+  const pageIds = React.useMemo(() => (pendingView ? (list.items ?? []).filter((m) => m.status === "pending_review").map((m) => m.id) : []), [list.items, pendingView]);
+  // Selection is per page: drop ids that are no longer shown (decided elsewhere, another page or filter).
+  React.useEffect(() => {
+    setSelected((s) => {
+      const keep = new Set([...s].filter((id) => pageIds.includes(id)));
+      return keep.size === s.size ? s : keep;
+    });
+  }, [pageIds]);
+  const allOnPage = pageIds.length > 0 && pageIds.every((id) => selected.has(id));
+  const toggle = (id: string, on: boolean) =>
+    setSelected((s) => {
+      const n = new Set(s);
+      if (on) n.add(id);
+      else n.delete(id);
+      return n;
+    });
+  const runBulk = async () => {
+    if (!ask) return;
+    try {
+      const res = await bulk.mutateAsync({ ids: [...selected], decision: ask });
+      const what = ask === "confirm" ? "merged" : "kept apart";
+      toast.success(`${formatNumber(res.decided)} pair${res.decided === 1 ? "" : "s"} ${what}${res.skipped ? ` · ${formatNumber(res.skipped)} already decided` : ""}`);
+      setSelected(new Set());
+      setAsk(null);
+    } catch (e) {
+      toast.error(errorMessage(e));
+    }
+  };
   if (list.isError) return <Card><ModuleError error={list.error} what="Match review" onRetry={() => void list.refetch()} /></Card>;
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="max-w-3xl text-sm text-fg-muted">
-          Pairs the matcher was not sure about. Each duplicate you merge leaves one product in the catalog, so search, quality
-          and reports count it once; keeping a pair apart stops it from being suggested again.
+          {status === "recent"
+            ? "Your latest decisions, newest first. Undo puts a pair back in the queue; undoing a merge splits the product again."
+            : "Pairs the matcher was not sure about. Each duplicate you merge leaves one product in the catalog, so search, quality and reports count it once; keeping a pair apart stops it from being suggested again."}
         </p>
         <NativeSelect value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Match status" className="w-auto">
           <option value="pending_review">Pending review</option>
+          <option value="recent">Recently decided (undo)</option>
           <option value="confirmed">Confirmed</option>
           <option value="rejected">Rejected</option>
           <option value="auto_merged">Auto-merged</option>
         </NativeSelect>
       </div>
+      {pendingView && pageIds.length > 0 && (
+        <Card className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5">
+          <label className="flex items-center gap-2 text-sm">
+            <Checkbox
+              checked={allOnPage}
+              onCheckedChange={(v) => setSelected(v === true ? new Set(pageIds) : new Set())}
+              aria-label="Select every pair on this page"
+            />
+            {selected.size ? `${formatNumber(selected.size)} selected` : "Select all on this page"}
+          </label>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button size="sm" variant="secondary" disabled={!selected.size || bulk.isPending} onClick={() => setAsk("reject")}>
+              <Split /> Different products{selected.size ? ` (${selected.size})` : ""}
+            </Button>
+            <Button size="sm" disabled={!selected.size || bulk.isPending} onClick={() => setAsk("confirm")}>
+              <GitMerge /> Same product{selected.size ? ` (${selected.size})` : ""}
+            </Button>
+          </div>
+        </Card>
+      )}
       {list.isLoading ? (
         <Skeleton className="h-64 rounded-card" />
       ) : !list.items?.length ? (
         <Card>
-          <EmptyState icon={<Check />} title={status === "pending_review" ? "Nothing to review" : "No matches with this status"} />
+          <EmptyState
+            icon={<Check />}
+            title={pendingView ? "Nothing to review" : status === "recent" ? "No decisions yet" : "No matches with this status"}
+          />
         </Card>
       ) : (
-        list.items.map((m) => <ProductMatchCard key={m.id} match={m} />)
+        list.items.map((m) => (
+          <ProductMatchCard
+            key={m.id}
+            match={m}
+            selected={pendingView ? selected.has(m.id) : undefined}
+            onSelect={pendingView ? (on) => toggle(m.id, on) : undefined}
+          />
+        ))
       )}
       <Pager page={list.page} hasPrev={list.hasPrev} hasNext={list.hasNext} onPrev={list.goPrev} onNext={list.goNext} loading={list.isFetching} />
+      <ConfirmDialog
+        open={ask !== null}
+        onOpenChange={(o) => !o && setAsk(null)}
+        tone={ask === "confirm" ? "default" : "danger"}
+        title={ask === "confirm" ? `Merge ${selected.size} pair${selected.size === 1 ? "" : "s"}?` : `Keep ${selected.size} pair${selected.size === 1 ? "" : "s"} apart?`}
+        description={
+          ask === "confirm"
+            ? "Each selected pair becomes one master product. Check the pairs first: a wrong merge mixes two products' prices and suppliers. You can undo any of them from “Recently decided”."
+            : "The selected pairs stay separate products and are not suggested again. You can undo any of them from “Recently decided”."
+        }
+        confirmLabel={ask === "confirm" ? "Merge" : "Keep apart"}
+        loading={bulk.isPending}
+        onConfirm={runBulk}
+      />
     </div>
   );
 }
 
-function ProductMatchCard({ match }: { match: ProductMatch }) {
+function ProductMatchCard({ match, selected, onSelect }: { match: ProductMatch; selected?: boolean; onSelect?: (on: boolean) => void }) {
   const { slug } = useOrgContext();
   const decide = useDecideProductMatch(slug);
+  const undo = useUndoProductMatch(slug);
   const [note, setNote] = React.useState("");
+  const [askUndo, setAskUndo] = React.useState(false);
   const pending = match.status === "pending_review";
+  const decided = match.status === "confirmed" || match.status === "rejected";
   const run = async (decision: "confirm" | "reject") => {
     try {
       await decide.mutateAsync({ id: match.id, decision, note });
       toast.success(decision === "confirm" ? "Merged into one product" : "Kept as separate products");
+    } catch (e) {
+      toast.error(errorMessage(e));
+    }
+  };
+  const runUndo = async () => {
+    try {
+      await undo.mutateAsync(match.id);
+      toast.success(match.status === "confirmed" ? "Merge undone; the pair is back in review" : "Decision undone; the pair is back in review");
+      setAskUndo(false);
     } catch (e) {
       toast.error(errorMessage(e));
     }
@@ -380,11 +606,15 @@ function ProductMatchCard({ match }: { match: ProductMatch }) {
     </span>
   );
   return (
-    <Card className="space-y-3 p-4">
+    <Card className={cn("space-y-3 p-4", selected && "ring-2 ring-accent/40")}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
+          {onSelect && pending && (
+            <Checkbox checked={!!selected} onCheckedChange={(v) => onSelect(v === true)} aria-label="Select this pair for a bulk decision" />
+          )}
           <ScoreBar value={match.score} label="Match score" />
           <StatusBadge status={match.status} />
+          {decided && match.decided_at && <span className="text-xs text-fg-muted">decided {formatRelative(match.decided_at)}</span>}
         </div>
         {pending && (
           <div className="flex flex-wrap items-center gap-2">
@@ -397,7 +627,13 @@ function ProductMatchCard({ match }: { match: ProductMatch }) {
             </Button>
           </div>
         )}
+        {decided && (
+          <Button size="sm" variant="secondary" onClick={() => setAskUndo(true)} disabled={undo.isPending}>
+            <Undo2 /> Undo decision
+          </Button>
+        )}
       </div>
+      {match.note && decided && <p className="text-xs text-fg-muted">Note: {match.note}</p>}
       <MatchReasons match={match} />
       <CompareRecords
         a={{ ...(match.record_a.attributes ?? {}), ...prefixed(match.record_a.normalized) }}
@@ -420,6 +656,20 @@ function ProductMatchCard({ match }: { match: ProductMatch }) {
           this pair is not suggested again.
         </p>
       )}
+      <ConfirmDialog
+        open={askUndo}
+        onOpenChange={setAskUndo}
+        tone="default"
+        title="Undo this decision?"
+        description={
+          match.status === "confirmed"
+            ? "The merged product is split back into two products (unless other confirmed pairs still link the records), and this pair returns to the review queue."
+            : "This pair returns to the review queue so it can be decided again. No products change."
+        }
+        confirmLabel="Undo"
+        loading={undo.isPending}
+        onConfirm={runUndo}
+      />
     </Card>
   );
 }

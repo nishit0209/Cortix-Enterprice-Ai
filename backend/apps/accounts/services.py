@@ -207,6 +207,10 @@ def verify_api_secret(record: ApiKeyRecord, secret: str) -> bool:
 LOGIN_FAILURE_THRESHOLD = 5
 LOGIN_FAILURE_WINDOW_S = 15 * 60
 LOGIN_MAX_LOCK_S = 15 * 60
+# Guessing one account's password from many addresses: after this many failures from ANY address inside the
+# window, the account is locked for ACCOUNT_LOCK_S (the owner can reset the password to get in at once).
+ACCOUNT_FAILURE_THRESHOLD = 20
+ACCOUNT_LOCK_S = 15 * 60
 
 
 def _login_key(email: str, ip: str) -> str:
@@ -214,10 +218,15 @@ def _login_key(email: str, ip: str) -> str:
     return f"nexora:login_fail:{digest}"
 
 
+def _account_key(email: str) -> str:
+    digest = hashlib.sha256((email or "").strip().lower().encode()).hexdigest()
+    return f"nexora:login_fail_acct:{digest}"
+
+
 def login_lock_remaining(email: str, ip: str) -> int:
-    state = cache.get(_login_key(email, ip)) or {}
-    remaining = int(state.get("locked_until", 0) - time.time())
-    return max(remaining, 0)
+    now = time.time()
+    states = (cache.get(_login_key(email, ip)) or {}, cache.get(_account_key(email)) or {})
+    return max(max(int(s.get("locked_until", 0) - now) for s in states), 0)
 
 
 def register_login_failure(email: str, ip: str) -> int:
@@ -230,12 +239,21 @@ def register_login_failure(email: str, ip: str) -> int:
         lock = min(30 * 2 ** (state["count"] - LOGIN_FAILURE_THRESHOLD), LOGIN_MAX_LOCK_S)
         state["locked_until"] = time.time() + lock
     cache.set(key, state, LOGIN_FAILURE_WINDOW_S + lock)
+    akey = _account_key(email)
+    acct = cache.get(akey) or {"count": 0, "locked_until": 0}
+    acct["count"] = int(acct.get("count", 0)) + 1
+    if acct["count"] >= ACCOUNT_FAILURE_THRESHOLD:
+        acct["locked_until"] = time.time() + ACCOUNT_LOCK_S
+        lock = max(lock, ACCOUNT_LOCK_S)
+    cache.set(akey, acct, LOGIN_FAILURE_WINDOW_S + ACCOUNT_LOCK_S)
     return lock
 
 
 def reset_login_failures(email: str, ip: str) -> None:
-    cache.delete(_login_key(email, ip))
+    cache.delete(_login_key(email, ip))  # the account-wide counter keeps counting other addresses' failures
 
 
 def client_ip(request) -> str:
-    return (request.META.get("REMOTE_ADDR") or "")[:45]
+    from apps.core.net import client_ip as _ip
+
+    return _ip(request)

@@ -57,3 +57,16 @@ describe("churn report helpers", () => {
     expect(line).toBe('"Patel, ""A""",aarav@example.com,0.9,high,medium,2 orders; ₹900 spent,Win-back campaign,CRM / marketing,"10% off, valid 14 days",1000,2,300');
   });
 });
+
+describe("csvCell", () => {
+  it("neutralises formulas from imported text but keeps numbers", async () => {
+    const { csvCell } = await import("./churn-report");
+    expect(csvCell("=HYPERLINK(\"http://x\",\"a\")")).toBe("\"'=HYPERLINK(\"\"http://x\"\",\"\"a\"\")\"");
+    expect(csvCell("+91 98765")).toBe("'+91 98765");
+    expect(csvCell("@sum(A1)")).toBe("'@sum(A1)");
+    expect(csvCell("-2+3")).toBe("'-2+3");
+    expect(csvCell(-12.5)).toBe("-12.5");
+    expect(csvCell("Asha, Patel")).toBe("\"Asha, Patel\"");
+    expect(csvCell(null)).toBe("");
+  });
+});

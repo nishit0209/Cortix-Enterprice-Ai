@@ -284,6 +284,9 @@ def _parse_explanation(raw) -> list:
 
 
 def _score_rows(org: UUID, run: CustomerScoringRun, scored: pl.DataFrame, window_days: int, now) -> list:
+    from .services import get_settings
+
+    rules = nba.org_rules(get_settings().retention_rules)
     rows = []
     for rec in scored.iter_rows(named=True):
         features = {c: rec.get(c) for c in FEATURE_COLUMNS[1:] if c in rec}
@@ -296,7 +299,7 @@ def _score_rows(org: UUID, run: CustomerScoringRun, scored: pl.DataFrame, window
         if run.score_type == "churn":
             p = float(prob) if prob is not None else (float(pred) if isinstance(pred, int | float) else None)
             value = {"probability": round(p, 4) if p is not None else None, "prediction": pred,
-                     "risk_band": nba.churn_band(p)}
+                     "risk_band": nba.churn_band(p, rules)}
             if prob is not None:
                 confidence = Decimal(str(round(max(float(prob), 1 - float(prob)), 4)))
         else:
@@ -327,7 +330,9 @@ def compute_nba(now) -> list[CustomerScore]:
         segments[pid].append(name)
     from .services import get_settings
 
-    window = int(get_settings().churn_window_days)
+    settings = get_settings()
+    window = int(settings.churn_window_days)
+    rules = nba.org_rules(settings.retention_rules)
     reference = rfm_as_of()
     rows = feature_rows(reference=reference)
     # value tier fallback when no CLV model scored: percentile of past spend among customers with orders
@@ -344,7 +349,8 @@ def compute_nba(now) -> list[CustomerScore]:
                               churn_probability=cv.get("probability") if isinstance(cv, dict) else None,
                               clv_percentile=clv_pct.get(pid), segments=sorted(segments.get(pid, [])),
                               value_percentile=spend_pct.get(pid), recent_tickets=recent.get(pid, 0),
-                              recency_days=row["recency_days"], tenure_days=row["tenure_days"], window_days=window)
+                              recency_days=row["recency_days"], tenure_days=row["tenure_days"], window_days=window,
+                              rules=rules)
         signals = decision.pop("signals")
         rule = decision.pop("rule")
         out.append(CustomerScore(org_id=org, profile_id=pid, score_type="next_best_action", value=decision,
@@ -365,9 +371,11 @@ def run_scoring(*, org_id, run_id) -> dict | None:
         jobs.update(run.job_id, status="running", progress=10, message="Computing customer features")
         from .services import get_settings
 
-        window = int(get_settings().churn_window_days)
+        settings = get_settings()
+        window = int(settings.churn_window_days)
+        rules_used = nba.org_rules(settings.retention_rules).as_dict()
     try:
-        stats: dict[str, Any] = {"score_type": run.score_type}
+        stats: dict[str, Any] = {"score_type": run.score_type, "rules": rules_used}
         if run.score_type != "next_best_action":
             with tenant_step(org):
                 frame = features_frame()

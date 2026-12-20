@@ -40,7 +40,8 @@ from .models import ApprovalRequest, Workflow, WorkflowRun, WorkflowStepRun, Wor
 
 log = logging.getLogger("nexora.automation")
 
-EVENT_KINDS = ("dataset.ingest_finished", "pipeline.run_failed", "pipeline.run_succeeded", "document.processed")
+EVENT_KINDS = ("dataset.ingest_finished", "pipeline.run_failed", "pipeline.run_succeeded", "document.processed",
+               "model.drift_detected")
 WEBHOOK_TOLERANCE_S = 300
 WEBHOOK_MAX_BYTES = 256 * 1024
 TIMESTAMP_HEADER = "X-Cortix-Timestamp"
@@ -266,7 +267,11 @@ def clean_trigger_config(ttype: str, config) -> dict:
         flt = config.get("filter") or {}
         if not isinstance(flt, dict) or not all(isinstance(v, str | int | float | bool) for v in flt.values()):
             raise ValidationError({"config.filter": ["An object of payload field -> exact scalar value."]})
-        return {"event": event, "filter": flt}
+        out = {"event": event, "filter": flt}
+        label = config.get("filter_label")
+        if flt and isinstance(label, str) and label.strip():
+            out["filter_label"] = label.strip()[:200]  # display only, e.g. the pipeline's name
+        return out
     if config:
         raise ValidationError({"config": [f"A {ttype} trigger takes no configuration."]})
     return {}

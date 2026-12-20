@@ -136,8 +136,8 @@ export function mapCompare(raw: unknown): CompareResult {
   };
 }
 
-export function useCollections(org: string) {
-  return useQuery({ queryKey: extraKeys.collections(org), retry, queryFn: async ({ signal }) => listOf(await api.get<unknown>(`${o(org)}/document-collections`, { signal, query: { limit: 200 } }), "collections").map(mapCollection) });
+export function useCollections(org: string, enabled = true) {
+  return useQuery({ queryKey: extraKeys.collections(org), enabled, retry, queryFn: async ({ signal }) => listOf(await api.get<unknown>(`${o(org)}/document-collections`, { signal, query: { limit: 200 } }), "collections").map(mapCollection) });
 }
 
 export function useCreateCollection(org: string) {

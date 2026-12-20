@@ -42,7 +42,9 @@ def record(
     actor_type, actor_id = actor or current_actor.get()
     ip = ua = ""
     if request is not None:
-        ip = request.META.get("REMOTE_ADDR", "") or ""
+        from apps.core.net import client_ip
+
+        ip = client_ip(request)
         ua = (request.META.get("HTTP_USER_AGENT", "") or "")[:300]
     return AuditEvent.objects.create(
         action=action,

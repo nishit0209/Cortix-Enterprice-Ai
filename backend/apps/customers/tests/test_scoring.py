@@ -225,6 +225,16 @@ def test_churn_report_summarises_the_latest_scores(world):
     assert all(x["owner"] and x["channel"] and x["priority"] in ("high", "medium", "low") for x in rep["actions"])
     assert all(isinstance(r, dict) and r["label"] and r["detail"] for c in rep["customers"] for r in c["reasons"])
     assert all(c["value_at_risk"] <= (c["monetary"] or 0) for c in rep["customers"])
+    assert rep["thresholds"] == {"high": 0.6, "medium": 0.35} and rep["rules_changed"] is False
+    # changing the rules is flagged until the customers are scored again with them
+    client.patch(url(a, "customers/settings"), {"retention": {"high_churn": 0.8, "medium_churn": 0.5}}, format="json")
+    assert client.get(url(a, "customers/churn-report")).json()["rules_changed"] is True
+    with cap(execute=True):
+        assert client.post(url(a, "customers/scoring-runs"), {"score_type": "churn"}, format="json").status_code == 202
+    rep = client.get(url(a, "customers/churn-report")).json()
+    assert rep["rules_changed"] is False and rep["thresholds"] == {"high": 0.8, "medium": 0.5}
+    assert all(c["band"] == ("high" if c["probability"] >= 0.8 else "medium" if c["probability"] >= 0.5 else "low")
+               for c in rep["customers"])
 
 
 @pytest.fixture

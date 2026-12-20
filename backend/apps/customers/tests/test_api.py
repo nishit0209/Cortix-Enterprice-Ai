@@ -184,6 +184,22 @@ def test_permissions_settings_and_policy(env, api_client_for):
     assert client.get(url(a, "customers/settings")).json()["defaults"]["auto_threshold"] == 0.9
     assert client.patch(url(a, "customers/settings"), {"survivorship": {"email": "bogus"}},
                         format="json").status_code == 400
+    # retention rules: partial updates keep the other keys; bad values are refused with a reason
+    settings = client.get(url(a, "customers/settings")).json()
+    assert settings["retention"]["high_churn"] == 0.6 and settings["defaults"]["retention"]["lost_after_days"] == 365
+    assert any(x["code"] == "win_back_campaign" and x["default_offer"] for x in settings["retention_actions"])
+    resp = client.patch(url(a, "customers/settings"), {"retention": {"high_churn": 0.7, "offers": {
+        "win_back_campaign": "15% off, 7 days"}}}, format="json")
+    assert resp.status_code == 200, resp.content
+    assert resp.json()["retention"]["high_churn"] == 0.7
+    resp = client.patch(url(a, "customers/settings"), {"retention": {"lost_after_days": 180}}, format="json")
+    got = resp.json()["retention"]
+    assert got["high_churn"] == 0.7 and got["lost_after_days"] == 180 and got["offers"] == {
+        "win_back_campaign": "15% off, 7 days"}
+    bad = client.patch(url(a, "customers/settings"), {"retention": {"medium_churn": 0.9}}, format="json")
+    assert bad.status_code == 400 and "medium-risk" in str(bad.json())
+    assert api_client_for(a.users["viewer"]).patch(url(a, "customers/settings"), {"retention": {"high_churn": 0.5}},
+                                                   format="json").status_code == 403
     # CONTRACT W4 grants: Analyst = view + manage + review; Viewer = customers.view only.
     analyst = api_client_for(a.users["analyst"])
     assert analyst.get(url(a, "customers/matches")).status_code == 200

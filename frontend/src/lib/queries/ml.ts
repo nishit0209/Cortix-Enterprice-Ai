@@ -264,9 +264,10 @@ export function useRegisterExperiment(org: string) {
 
 /* ---------------- registry ---------------- */
 
-export function useMlModels(org: string) {
+export function useMlModels(org: string, enabled = true) {
   return useQuery({
     queryKey: mlKeys.models(org),
+    enabled,
     retry: (n, e) => !isUnavailableEndpoint(e) && n < 1,
     queryFn: async ({ signal }) => listOf(await api.get<unknown>(`${o(org)}/models`, { signal, query: { limit: 200 } }), "models").map(mapModel),
   });

@@ -25,6 +25,7 @@ import { formatNumber, formatRelative } from "@/lib/utils";
 import { useTabParam } from "@/lib/use-tab-param";
 import { CompareRecords, FeatureBars, ModuleError, NativeSelect, RunList, ScoreBar } from "@/components/mdm/common";
 import { CustomerSettingsPanel, ScoringPanel, SegmentsPanel, SourcesPanel } from "./customer-panels";
+import { RetentionRulesPanel } from "@/components/customers/retention-rules-panel";
 import { ChurnReport } from "./churn-report";
 
 const PRIORITY = ["name", "first_name", "last_name", "email", "phone", "address", "dob", "external_id", "created_at"];
@@ -122,7 +123,7 @@ export function CustomersView() {
             <RefreshCw /> Runs & scoring
           </TabsTrigger>
           <TabsTrigger value="settings">
-            <Settings2 /> Matching settings
+            <Settings2 /> Settings & retention rules
           </TabsTrigger>
         </TabsList>
         <TabsContent value="customers">
@@ -166,8 +167,9 @@ export function CustomersView() {
             <ChurnReport />
           </div>
         </TabsContent>
-        <TabsContent value="settings">
+        <TabsContent value="settings" className="space-y-6">
           <CustomerSettingsPanel />
+          <RetentionRulesPanel />
         </TabsContent>
       </Tabs>
     </div>

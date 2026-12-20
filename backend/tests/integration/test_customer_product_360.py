@@ -294,7 +294,7 @@ def test_product_corrections_apply_only_after_approve(two_orgs, env, django_capt
         pytest.skip(f"enrich proposed {len(proposed)} correction(s); the approve/reject check needs two")
 
     def snapshot(corr):
-        pid = str(pick(corr, "product_id", "product.id", "product"))
+        pid = str(pick(corr, "master_id", "product_id", "product.id", "product"))
         field = str(pick(corr, "field", "attribute", "attribute_name", "name"))
         detail = owner.get(f"{base}/{pid}")
         assert detail.status_code == 200, detail.content[:300]

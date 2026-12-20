@@ -71,9 +71,12 @@ export function filterCustomers(rows: ChurnReportCustomer[], band: BandFilter, s
   return sort === "value" ? [...out].sort((a, b) => b.value_at_risk - a.value_at_risk) : out;
 }
 
-const csvCell = (v: unknown) => {
-  const s = v === null || v === undefined ? "" : String(v);
-  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+/** One CSV cell. Text from imported data that starts like a formula (= + - @, tab, CR) is prefixed with ' so
+ * Excel / Sheets show it as text instead of running it (CSV formula injection); numbers are left as numbers. */
+export const csvCell = (v: unknown) => {
+  let s = v === null || v === undefined ? "" : String(v);
+  if (typeof v === "string" && /^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+  return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
 
 /** CSV of the visible rows, for a marketing or call-centre list. */

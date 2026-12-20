@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import base64
 
+from django.conf import settings
 from django.contrib.auth import authenticate, login, logout, update_session_auth_hash
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
@@ -12,7 +13,7 @@ from django.db import IntegrityError, transaction
 from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import ensure_csrf_cookie
 from rest_framework import status
-from rest_framework.exceptions import Throttled, ValidationError
+from rest_framework.exceptions import PermissionDenied, Throttled, ValidationError
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
@@ -97,6 +98,8 @@ class SignupView(APIView):
 
     def post(self, request):
         enforce_csrf(request)
+        if not settings.SIGNUP_ENABLED:
+            raise PermissionDenied("New accounts are created by invitation only.", code="signup_disabled")
         ser = SignupSerializer(data=request.data)
         ser.is_valid(raise_exception=True)
         data = ser.validated_data

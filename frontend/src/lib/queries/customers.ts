@@ -9,6 +9,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, fetchAll, type Query } from "@/lib/api";
 import { isUnavailableEndpoint } from "@/lib/errors";
 import type { SegmentDefinition } from "@/lib/mdm";
+import type { RetentionAction, RetentionRules } from "@/lib/retention-rules";
 import { useCursorList } from "./paged";
 
 const o = (org: string) => `/orgs/${encodeURIComponent(org)}/customers`;
@@ -132,7 +133,9 @@ export interface CustomerSettings {
   survivorship: Record<string, string>;
   default_country_code: string;
   features_dataset_id: string | null;
-  defaults: { auto_threshold: number; review_threshold: number; weights: Record<string, number>; survivorship: Record<string, string>; survivorship_rules: string[] };
+  retention: RetentionRules;
+  retention_actions: RetentionAction[];
+  defaults: { auto_threshold: number; review_threshold: number; weights: Record<string, number>; survivorship: Record<string, string>; survivorship_rules: string[]; retention: RetentionRules };
 }
 
 export interface JobAccepted {
@@ -276,6 +279,17 @@ export function usePublishFeatures(org: string) {
   });
 }
 
+export function useUpdateRetentionRules(org: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (retention: RetentionRules) => api.patch<CustomerSettings>(`${o(org)}/settings`, { retention }),
+    onSuccess: (data) => {
+      qc.setQueryData(customerKeys.settings(org), data);
+      void qc.invalidateQueries({ queryKey: customerKeys.churnReport(org) });
+    },
+  });
+}
+
 export function useUpdateCustomerSettings(org: string) {
   const qc = useQueryClient();
   return useMutation({
@@ -327,6 +341,8 @@ export interface ChurnReport {
   run: { id: string; model_name: string | null; model_version: number | null; model_stage: string | null; finished_at: string | null } | null;
   window_days: number;
   thresholds: { high: number; medium: number };
+  /** The retention rules changed after the latest scoring run: bands and actions shown use the old rules. */
+  rules_changed?: boolean;
   totals: {
     scored: number;
     with_orders: number;

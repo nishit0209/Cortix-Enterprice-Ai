@@ -10,16 +10,91 @@ one reason instead of three.
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass, field
 from statistics import median
 from typing import Any
 
+HIGH_CHURN = 0.6  # churn probability at or above: high risk
+MEDIUM_CHURN = 0.35  # at or above (and below HIGH_CHURN): medium risk
 HIGH_VALUE_PERCENTILE = 0.8  # top 20% of customers by value
 LOW_VALUE_PERCENTILE = 0.4  # bottom 40%
 LOST_AFTER_DAYS = 365  # no order for a year: treat as lost, re-engage cheaply
 SERVICE_TICKETS = 3  # 3+ tickets ever, or 2+ tickets and at least one per order, is a service problem
 RARE_BUYER_SHARE = 0.5  # "buys rarely" = orders per year at most half of the typical customer's
 MIN_TENURE_DAYS = 90  # order rates use at least 3 months of history, so a brand-new customer is not inflated
+
+
+@dataclass(frozen=True)
+class RetentionRules:
+    """Per-org retention playbook settings (CustomerSettings.retention_rules). Defaults = the constants above."""
+
+    high_churn: float = HIGH_CHURN
+    medium_churn: float = MEDIUM_CHURN
+    high_value_percentile: float = HIGH_VALUE_PERCENTILE
+    low_value_percentile: float = LOW_VALUE_PERCENTILE
+    lost_after_days: int = LOST_AFTER_DAYS
+    offers: dict[str, str] = field(default_factory=dict)  # action code -> offer text ("" = no incentive)
+
+    def offer(self, code: str, default: str) -> str:
+        return self.offers.get(code, default)
+
+    def as_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+DEFAULT_RULES = RetentionRules()
+OFFER_MAX = 200
+
+
+def parse_rules(raw: Any, *, action_codes: Iterable[str], default_offers: Mapping[str, str] | None = None) -> RetentionRules:
+    """Stored or submitted JSON -> validated RetentionRules. Missing keys keep the defaults; raises ValueError with a
+    message a user can act on. Offers equal to the default are not stored, so a later change of default applies."""
+    if raw is None:
+        raw = {}
+    if not isinstance(raw, Mapping):
+        raise ValueError("Retention rules must be an object.")
+    unknown = set(raw) - set(RetentionRules.__dataclass_fields__)
+    if unknown:
+        raise ValueError(f"Unknown retention setting: {', '.join(sorted(unknown))}.")
+
+    def num(key: str, lo: float, hi: float) -> float:
+        v = raw.get(key, getattr(DEFAULT_RULES, key))
+        if isinstance(v, bool):
+            raise ValueError(f"{key} must be a number.")
+        try:
+            f = float(v)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"{key} must be a number.") from exc
+        if not lo < f < hi:
+            raise ValueError(f"{key} must be between {lo} and {hi}.")
+        return round(f, 4)
+
+    high, medium = num("high_churn", 0, 1), num("medium_churn", 0, 1)
+    if medium >= high:
+        raise ValueError("The medium-risk threshold must be below the high-risk threshold.")
+    top, bottom = num("high_value_percentile", 0, 1), num("low_value_percentile", 0, 1)
+    if bottom >= top:
+        raise ValueError("The low-value cut-off must be below the top-customer cut-off.")
+    lost = raw.get("lost_after_days", DEFAULT_RULES.lost_after_days)
+    if isinstance(lost, bool) or not isinstance(lost, int | float) or int(lost) != lost or not 30 <= lost <= 3650:
+        raise ValueError("lost_after_days must be a whole number of days between 30 and 3650.")
+    offers_in = raw.get("offers") or {}
+    if not isinstance(offers_in, Mapping):
+        raise ValueError("offers must be an object {action: offer text}.")
+    codes, defaults = set(action_codes), dict(default_offers or {})
+    offers: dict[str, str] = {}
+    for code, text in offers_in.items():
+        if code not in codes:
+            raise ValueError(f"Unknown action for an offer: {code}.")
+        if not isinstance(text, str):
+            raise ValueError("Offer text must be a string.")
+        clean = " ".join(text.split())
+        if len(clean) > OFFER_MAX:
+            raise ValueError(f"An offer is at most {OFFER_MAX} characters.")
+        if clean != defaults.get(code):
+            offers[code] = clean
+    return RetentionRules(high_churn=high, medium_churn=medium, high_value_percentile=top,
+                          low_value_percentile=bottom, lost_after_days=int(lost), offers=offers)
 
 
 @dataclass(frozen=True)
@@ -98,20 +173,21 @@ def _years(days: float) -> str:
     return f"{years:.1f}".rstrip("0").rstrip(".") + (" year" if round(years, 1) == 1 else " years")
 
 
-def value_tier(percentile: float | None) -> str | None:
-    """high = top 20% by value, low = bottom 40%, medium otherwise."""
+def value_tier(percentile: float | None, rules: RetentionRules = DEFAULT_RULES) -> str | None:
+    """high = top 20% by value, low = bottom 40%, medium otherwise (cut-offs from the org's retention rules)."""
     if percentile is None:
         return None
-    if percentile >= HIGH_VALUE_PERCENTILE:
+    if percentile >= rules.high_value_percentile:
         return "high"
-    return "low" if percentile < LOW_VALUE_PERCENTILE else "medium"
+    return "low" if percentile < rules.low_value_percentile else "medium"
 
 
-def lifecycle(*, order_count: int, recency_days: float | None, tenure_days: float | None, window_days: int) -> str:
+def lifecycle(*, order_count: int, recency_days: float | None, tenure_days: float | None, window_days: int,
+              lost_after_days: int = LOST_AFTER_DAYS) -> str:
     """prospect (no order) | new | active | lapsed (no order for the churn window) | lost (no order for a year)."""
     if order_count <= 0:
         return "prospect"
-    if recency_days is not None and recency_days > LOST_AFTER_DAYS:
+    if recency_days is not None and recency_days > lost_after_days:
         return "lost"
     if recency_days is not None and recency_days > window_days:
         return "lapsed"

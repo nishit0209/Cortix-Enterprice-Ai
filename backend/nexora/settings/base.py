@@ -72,6 +72,7 @@ MIDDLEWARE = [
     "django_otp.middleware.OTPMiddleware",
     "apps.core.middleware.SessionTimeoutMiddleware",
     "apps.core.middleware.RequestIdMiddleware",
+    "apps.core.middleware.ApiSecurityHeadersMiddleware",
     "apps.core.tenancy.middleware.TenantContextClearMiddleware",
 ]
 
@@ -189,8 +190,14 @@ REST_FRAMEWORK = {
         "upload": "30/min",
         "ai": "30/min",
     },
+    # Reverse proxies in front of the app (apps.core.net.client_ip). 0 = X-Forwarded-For is ignored, so a forged
+    # header cannot dodge rate limits; production sets 1 (one TLS proxy).
+    "NUM_PROXIES": env.int("NUM_PROXIES", default=0),
 }
 FRONTEND_BASE_URL = env("FRONTEND_BASE_URL", default="http://localhost:3000")
+# Public self-signup (anyone can create an account and an organization). Set SIGNUP_ENABLED=false for a private
+# installation: people then join only through an invitation from an org admin.
+SIGNUP_ENABLED = env.bool("SIGNUP_ENABLED", default=True)
 SPECTACULAR_SETTINGS = {
     "TITLE": "Cortix Enterprise AI API",
     "VERSION": "1.0.0",

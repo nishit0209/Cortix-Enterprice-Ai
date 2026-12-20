@@ -6,6 +6,7 @@ import pytest
 from django.test import override_settings
 
 from apps.core.middleware import SessionTimeoutMiddleware as M
+from testing.factories import TEST_PASSWORD
 
 pytestmark = pytest.mark.django_db
 
@@ -14,7 +15,7 @@ ME = "/api/v1/me"
 
 @pytest.fixture
 def client_user(client, django_user_model):
-    user = django_user_model.objects.create_user(email="timeout@example.com", password="Very-strong-pass-123")
+    user = django_user_model.objects.create_user(email="timeout@example.com", password=TEST_PASSWORD)
     client.force_login(user)
     return client
 
@@ -33,9 +34,9 @@ def test_settings_are_one_hour_idle_and_twelve_hours_absolute(settings):
 
 
 def test_login_starts_the_clock(client, django_user_model):
-    django_user_model.objects.create_user(email="clock@example.com", password="Very-strong-pass-123")
+    django_user_model.objects.create_user(email="clock@example.com", password=TEST_PASSWORD)
     client.get("/api/v1/auth/csrf")
-    resp = client.post("/api/v1/auth/login", {"email": "clock@example.com", "password": "Very-strong-pass-123"},
+    resp = client.post("/api/v1/auth/login", {"email": "clock@example.com", "password": TEST_PASSWORD},
                        content_type="application/json")
     assert resp.status_code == 200, resp.content
     assert abs(client.session[M.LOGIN_AT] - time.time()) < 5

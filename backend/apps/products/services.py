@@ -708,8 +708,6 @@ def correction_payload(c: ProductCorrection) -> dict:
 # ----------------------------------------------------------------------------------------------- review
 def decide_match(match: ProductMatch, decision: str, *, user_id, request=None, note: str = "") -> ProductMatch:
     """confirm: the two records are the same product (masters merged); reject: never (master split)."""
-    from apps.quality.services import UnionFind, pair_key
-
     if decision not in ("confirm", "reject"):
         raise ValidationError({"decision": ["Must be confirm or reject."]})
     with transaction.atomic():
@@ -732,26 +730,77 @@ def decide_match(match: ProductMatch, decision: str, *, user_id, request=None, n
             _rebuild([keep])
             effect = {"merged_into": keep, "removed_master": other}
         elif decision == "reject" and ra.master_id and ra.master_id == rb.master_id:
-            master_id = ra.master_id
-            rec_ids = list(ProductSourceRecord.objects.filter(master_id=master_id).values_list("id", flat=True))
-            uf = UnionFind(rec_ids)
-            pairs = ProductMatch.objects.filter(record_a_id__in=rec_ids, record_b_id__in=rec_ids)
-            for a, b in pairs.filter(status="rejected").values_list("record_a_id", "record_b_id"):
-                uf.forbid(a, b)
-            for a, b in pairs.filter(status__in=("confirmed", "auto_merged")).order_by("-status", "-score") \
-                    .values_list("record_a_id", "record_b_id"):
-                uf.union(*pair_key(a, b))
-            created = []
-            for group in uf.groups()[1:]:
-                new = ProductMaster.objects.create(org_id=require_org_id())
-                ProductSourceRecord.objects.filter(id__in=group).update(master_id=new.id)
-                created.append(new.id)
-            _rebuild([master_id, *created])
-            effect = {"split_master": master_id, "new_masters": created}
+            effect = _recluster(ra.master_id)
         audit.record(f"products.match.{match.status}", target=match, request=request,
                      changes={"before": {"status": before}, "after": {"status": match.status}},
                      metadata={"score": float(match.score), **_jsonable(effect)})
     return match
+
+
+def _recluster(master_id) -> dict:
+    """Split a master into the groups its records still form: linked by confirmed or auto-merged pairs, never
+    across a rejected pair. The first group keeps the master (its id and applied corrections)."""
+    from apps.quality.services import UnionFind, pair_key
+
+    rec_ids = list(ProductSourceRecord.objects.filter(master_id=master_id).values_list("id", flat=True))
+    uf = UnionFind(rec_ids)
+    pairs = ProductMatch.objects.filter(record_a_id__in=rec_ids, record_b_id__in=rec_ids)
+    for a, b in pairs.filter(status="rejected").values_list("record_a_id", "record_b_id"):
+        uf.forbid(a, b)
+    for a, b in pairs.filter(status__in=("confirmed", "auto_merged")).order_by("-status", "-score") \
+            .values_list("record_a_id", "record_b_id"):
+        uf.union(*pair_key(a, b))
+    created = []
+    for group in uf.groups()[1:]:
+        new = ProductMaster.objects.create(org_id=require_org_id())
+        ProductSourceRecord.objects.filter(id__in=group).update(master_id=new.id)
+        created.append(new.id)
+    _rebuild([master_id, *created])
+    return {"split_master": master_id, "new_masters": created} if created else {}
+
+
+def undo_match(match: ProductMatch, *, user_id, request=None) -> ProductMatch:
+    """Take back a reviewer's decision: the pair returns to the review queue. Undoing a "same product" decision
+    splits the merged master again unless other confirmed or auto-merged pairs still hold the records together."""
+    with transaction.atomic():
+        match = ProductMatch.objects.select_for_update().get(id=match.id)
+        if match.status not in ("confirmed", "rejected"):
+            raise Conflict("Only a reviewed match (same or different) can be undone.", code="match_not_decided")
+        before = match.status
+        match.status, match.reviewed_by, match.decided_at, match.note = "pending_review", None, None, ""
+        match.save(update_fields=["status", "reviewed_by", "decided_at", "note", "updated_at"])
+        effect: dict[str, Any] = {}
+        ra = ProductSourceRecord.objects.get(id=match.record_a_id)
+        rb = ProductSourceRecord.objects.get(id=match.record_b_id)
+        if before == "confirmed" and ra.master_id and ra.master_id == rb.master_id:
+            effect = _recluster(ra.master_id)
+        audit.record("products.match.undone", target=match, request=request,
+                     changes={"before": {"status": before}, "after": {"status": match.status}},
+                     metadata={"score": float(match.score), "by": str(user_id), **_jsonable(effect)})
+    return match
+
+
+BULK_LIMIT = 200
+
+
+def decide_matches(ids: list, decision: str, *, user_id, request=None) -> dict:
+    """Bulk review: the same decision for up to BULK_LIMIT pending pairs, one transaction per pair (a failure
+    never undoes the others). Pairs that are no longer pending are skipped."""
+    if decision not in ("confirm", "reject"):
+        raise ValidationError({"decision": ["Must be confirm or reject."]})
+    if not isinstance(ids, list) or not ids:
+        raise ValidationError({"ids": ["A non-empty list of match ids."]})
+    if len(ids) > BULK_LIMIT:
+        raise ValidationError({"ids": [f"At most {BULK_LIMIT} matches at a time."]})
+    try:
+        wanted = {UUID(str(i)) for i in ids}
+    except (TypeError, ValueError) as exc:
+        raise ValidationError({"ids": ["Every id must be a match id."]}) from exc
+    done = 0
+    for match in ProductMatch.objects.filter(id__in=wanted, status="pending_review"):
+        decide_match(match, decision, user_id=user_id, request=request, note="bulk review")
+        done += 1
+    return {"decided": done, "skipped": len(wanted) - done}
 
 
 def _coerce(field: str, value: Any) -> Any:

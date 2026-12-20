@@ -28,7 +28,7 @@ from typing import Any
 
 from . import retention as R
 from .models import CustomerProfile, CustomerScore, CustomerScoringRun
-from .nba import HIGH_CHURN, MEDIUM_CHURN
+from .nba import org_rules
 
 PRIORITY_ORDER = {"high": 0, "medium": 1, "low": 2}
 
@@ -53,9 +53,16 @@ def churn_report(*, limit: int = 200) -> dict:
     from .scoring import run_payload
     from .services import get_settings
 
+    settings = get_settings()
+    current = org_rules(settings.retention_rules).as_dict()
     run = CustomerScoringRun.objects.filter(score_type="churn", status="succeeded").order_by("-finished_at").first()
-    base = {"run": run_payload(run) if run else None, "window_days": int(get_settings().churn_window_days),
-            "thresholds": {"high": HIGH_CHURN, "medium": MEDIUM_CHURN}}
+    used = ((run.stats or {}).get("rules") if run else None) or R.DEFAULT_RULES.as_dict()  # older runs: defaults
+    # every scoring run refreshes the next best actions, so the latest run of any kind holds the actions shown
+    last = CustomerScoringRun.objects.filter(status="succeeded").order_by("-finished_at").first()
+    last_rules = ((last.stats or {}).get("rules") if last else None) or R.DEFAULT_RULES.as_dict()
+    base = {"run": run_payload(run) if run else None, "window_days": int(settings.churn_window_days),
+            "thresholds": {"high": used["high_churn"], "medium": used["medium_churn"]},
+            "rules_changed": bool(last) and last_rules != current}
     scores = [s for s in _latest("churn") if _num((s.value or {}).get("probability")) is not None]
     if not scores:
         return {**base, "totals": None, "histogram": [], "reasons": [], "reasons_coverage": None, "actions": [],

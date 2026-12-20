@@ -37,7 +37,8 @@ from apps.core.tenancy import require_org_id
 from apps.core.tenancy.tasks import tenant_step
 
 from . import matching as M
-from . import scoring
+from . import nba, scoring
+from . import retention as R
 from .models import (
     CustomerEvent,
     CustomerProfile,
@@ -51,6 +52,7 @@ from .models import (
     IdentityMatch,
     ResolutionRun,
 )
+from .retention import DEFAULT_RULES
 
 log = logging.getLogger(__name__)
 
@@ -95,9 +97,13 @@ def settings_payload(s: CustomerSettings) -> dict:
         "features_dataset_id": str(s.features_dataset_id) if s.features_dataset_id else None,
         "training_dataset_id": str(s.training_dataset_id) if s.training_dataset_id else None,
         "churn_window_days": s.churn_window_days,
+        "retention": nba.org_rules(s.retention_rules).as_dict(),
+        "retention_actions": [{"code": a.code, "title": a.title, "priority": a.priority, "owner": a.owner,
+                               "channel": a.channel, "default_offer": a.offer} for a in nba.ACTIONS.values()],
         "defaults": {"auto_threshold": M.DEFAULT_AUTO, "review_threshold": M.DEFAULT_REVIEW,
                      "weights": M.DEFAULT_WEIGHTS, "survivorship": M.DEFAULT_SURVIVORSHIP,
-                     "survivorship_rules": list(M.SURVIVORSHIP_RULES), "churn_window_days": 90},
+                     "survivorship_rules": list(M.SURVIVORSHIP_RULES), "churn_window_days": 90,
+                     "retention": DEFAULT_RULES.as_dict()},
     }
 
 
@@ -141,6 +147,17 @@ def update_settings(data: Mapping[str, Any], *, request=None) -> CustomerSetting
         if not 7 <= window <= 730:
             raise ValidationError({"churn_window_days": ["Between 7 and 730 days."]})
         s.churn_window_days = window
+    if "retention" in data:
+        incoming = data["retention"]
+        if not isinstance(incoming, Mapping):
+            raise ValidationError({"retention": ["Retention rules must be an object."]})
+        merged = {**nba.org_rules(s.retention_rules).as_dict(), **incoming}  # PATCH: keys not sent are kept
+        try:
+            rules = R.parse_rules(merged, action_codes=nba.ACTIONS,
+                                  default_offers={c: a.offer for c, a in nba.ACTIONS.items()})
+        except ValueError as exc:
+            raise ValidationError({"retention": [str(exc)]}) from exc
+        s.retention_rules = rules.as_dict()
     s.auto_threshold, s.review_threshold = Decimal(str(round(auto, 4))), Decimal(str(round(review, 4)))
     s.save()
     audit.record("customers.settings.update", target=s, request=request,

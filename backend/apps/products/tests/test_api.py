@@ -241,3 +241,72 @@ def test_cross_org_resources_are_404(env, django_capture_on_commit_callbacks, ap
     assert other.get(url(b, "products")).json()["items"] == []
     resp = other.post(url(b, "products/sources"), {"dataset_id": ds_a["id"], "mapping": MAP_A}, format="json")
     assert resp.status_code == 404
+
+
+def _review_pair(client, a):
+    queue = client.get(url(a, "products/matches?status=pending_review")).json()["items"]
+    assert queue
+    return queue[0]["id"]
+
+
+def _records(a, mid):
+    with a.tenant():
+        m = ProductMatch.objects.get(id=mid)
+        return (ProductSourceRecord.objects.get(id=m.record_a_id), ProductSourceRecord.objects.get(id=m.record_b_id))
+
+
+def test_undo_returns_the_pair_to_the_queue(env, django_capture_on_commit_callbacks, api_client_for):
+    a, b, client, ds_a, ds_b = env
+    add_sources(client, a, ds_a, ds_b)
+    normalize(client, a, django_capture_on_commit_callbacks)
+    mid = _review_pair(client, a)
+    # a pending pair cannot be undone
+    resp = client.post(url(a, f"products/matches/{mid}/undo"))
+    assert resp.status_code == 409 and resp.json()["code"] == "match_not_decided"
+
+    # undo "same product": the merged master is split again
+    assert client.post(url(a, f"products/matches/{mid}/decision"), {"decision": "confirm"},
+                       format="json").json()["status"] == "confirmed"
+    ra, rb = _records(a, mid)
+    assert ra.master_id == rb.master_id
+    recent = client.get(url(a, "products/matches?status=confirmed,rejected&order=recent")).json()["items"]
+    assert recent[0]["id"] == mid
+    resp = client.post(url(a, f"products/matches/{mid}/undo"))
+    assert resp.status_code == 200 and resp.json()["status"] == "pending_review"
+    assert resp.json()["decided_at"] is None and resp.json()["reviewed_by"] is None
+    ra, rb = _records(a, mid)
+    assert ra.master_id != rb.master_id
+    with a.tenant():
+        assert AuditEvent.objects.filter(action="products.match.undone", target_id=mid).exists()
+    assert mid in [m["id"] for m in client.get(url(a, "products/matches?status=pending_review")).json()["items"]]
+
+    # undo "different": nothing moves, the pair is just pending again
+    client.post(url(a, f"products/matches/{mid}/decision"), {"decision": "reject"}, format="json")
+    assert client.post(url(a, f"products/matches/{mid}/undo")).json()["status"] == "pending_review"
+    ra, rb = _records(a, mid)
+    assert ra.master_id != rb.master_id
+
+    # viewers and other orgs cannot undo
+    assert api_client_for(a.users["viewer"]).post(url(a, f"products/matches/{mid}/undo")).status_code == 403
+    assert api_client_for(b.owner).post(url(b, f"products/matches/{mid}/undo")).status_code == 404
+
+
+def test_bulk_decision(env, django_capture_on_commit_callbacks, api_client_for):
+    a, _b, client, ds_a, ds_b = env
+    add_sources(client, a, ds_a, ds_b)
+    normalize(client, a, django_capture_on_commit_callbacks)
+    queue = [m["id"] for m in client.get(url(a, "products/matches?status=pending_review")).json()["items"]]
+    assert queue
+    path = url(a, "products/matches/bulk-decision")
+    assert client.post(path, {"ids": queue, "decision": "maybe"}, format="json").status_code == 400
+    assert client.post(path, {"ids": [], "decision": "reject"}, format="json").status_code == 400
+    assert client.post(path, {"ids": ["not-a-uuid"], "decision": "reject"}, format="json").status_code == 400
+    assert client.post(path, {"ids": [queue[0]] * 201, "decision": "reject"}, format="json").status_code == 400
+    assert api_client_for(a.users["viewer"]).post(path, {"ids": queue, "decision": "reject"},
+                                                  format="json").status_code == 403
+    resp = client.post(path, {"ids": queue, "decision": "reject"}, format="json")
+    assert resp.status_code == 200 and resp.json() == {"decided": len(queue), "skipped": 0}
+    with a.tenant():
+        assert set(ProductMatch.objects.filter(id__in=queue).values_list("status", flat=True)) == {"rejected"}
+    again = client.post(path, {"ids": queue, "decision": "confirm"}, format="json").json()
+    assert again == {"decided": 0, "skipped": len(queue)}

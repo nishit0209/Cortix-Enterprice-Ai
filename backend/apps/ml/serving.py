@@ -581,7 +581,24 @@ def run_drift(model: MLModel, *, trigger: str = "scheduled", user_id=None, label
         for uid in recipients:
             _notify(uid, "ml.drift_alert", f"Drift detected: {model.name}",
                     "; ".join(a["message"] for a in dr.alerts[:3]), f"/ml/models/{model.id}")
+        _emit_drift_event(model, mv, dr)
     return dr
+
+
+def _emit_drift_event(model: MLModel, mv: ModelVersion, dr: DriftReport) -> None:
+    """Automation event `model.drift_detected` (metadata only). Meant for alerting and investigation workflows:
+    retraining needs NEW labelled data, so a drift alert alone should not retrain blindly. Never raises."""
+    try:
+        from apps.automation.events import emit
+
+        drifted = sorted(name for name, f in (dr.feature_psi or {}).items()
+                         if isinstance(f, dict) and f.get("status") == "alert")
+        emit("model.drift_detected", {
+            "model_id": str(model.id), "model_name": model.name, "version": mv.version, "report_id": str(dr.id),
+            "max_psi": dr.max_psi, "prediction_psi": dr.prediction_psi, "drifted_features": ", ".join(drifted),
+            "n_drifted": len(drifted), "n_predictions": dr.n_predictions, "link": f"/ml/models/{model.id}"})
+    except Exception:  # noqa: BLE001 - automation must never break drift monitoring
+        log.warning("ml: model.drift_detected event not emitted", exc_info=True)
 
 
 def scan_orgs(using: str = "ops") -> list[UUID]:

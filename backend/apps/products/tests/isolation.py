@@ -72,6 +72,7 @@ ISOLATION_FACTORIES = {
     "product-attributes": master_factory,
     "product-match-detail": match_factory,
     "product-match-decision": match_factory,
+    "product-match-undo": match_factory,
     "product-correction-decision": correction_factory,
     "product-run-detail": run_factory,
 }

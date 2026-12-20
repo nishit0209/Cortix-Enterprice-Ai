@@ -509,6 +509,32 @@ def test_event_trigger_matches_kind_and_filter(org, owner_client, run_now):
     assert run_now(emit, "pipeline.run_failed", {"pipeline_id": "p-1"}, org_id=org.id) == 1
 
 
+def test_event_trigger_keeps_a_display_label_and_boolean_filters(org, owner_client, run_now):
+    wf = make_workflow(owner_client, org, [NOTIFY])
+    r = owner_client.post(wurl(org, wf["id"], "triggers"), {"type": "event", "config": {
+        "event": "pipeline.run_succeeded", "filter": {"pipeline_id": "p-9"}, "filter_label": " Churn - append "}},
+        format="json")
+    assert r.status_code == 201, r.content
+    assert r.json()["config"] == {"event": "pipeline.run_succeeded", "filter": {"pipeline_id": "p-9"},
+                                  "filter_label": "Churn - append"}
+    # a label without a filter is dropped
+    r = owner_client.post(wurl(org, wf["id"], "triggers"), {"type": "event", "config": {
+        "event": "document.processed", "filter_label": "x"}}, format="json")
+    assert r.status_code == 201 and "filter_label" not in r.json()["config"]
+    # "only when the ingest succeeded": ok=true must match the payload's boolean
+    r = owner_client.post(wurl(org, wf["id"], "triggers"), {"type": "event", "config": {
+        "event": "dataset.ingest_finished", "filter": {"dataset_id": "d-1", "ok": True}}}, format="json")
+    assert r.status_code == 201
+    with tenant_context(org.id):
+        assert run_now(emit, "dataset.ingest_finished", {"dataset_id": "d-1", "ok": False}) == 0
+        assert run_now(emit, "dataset.ingest_finished", {"dataset_id": "d-2", "ok": True}) == 0
+        assert run_now(emit, "dataset.ingest_finished", {"dataset_id": "d-1", "ok": True}) == 1
+    # the drift event is a valid trigger kind
+    r = owner_client.post(wurl(org, wf["id"], "triggers"), {"type": "event", "config": {
+        "event": "model.drift_detected", "filter": {"model_id": "m-1"}}}, format="json")
+    assert r.status_code == 201
+
+
 # ------------------------------------------------------------------------------------------------ agents
 def make_agent(owner_client, org, **extra) -> dict:
     body = {"name": "Ops helper", "allowed_tools": ["notify", "test.danger"], **extra}

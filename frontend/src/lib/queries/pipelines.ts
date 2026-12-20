@@ -173,9 +173,10 @@ export function useSourceCatalog(org: string, id: string, enabled = true) {
 
 /* ---------------- pipelines ---------------- */
 
-export function usePipelines(org: string) {
+export function usePipelines(org: string, enabled = true) {
   return useQuery({
     queryKey: deKeys.pipelines(org),
+    enabled,
     queryFn: async ({ signal }) => unwrapList(await api.get<Pipeline[] | Paginated<Pipeline>>(`${o(org)}/pipelines`, { signal })),
     refetchInterval: (q) => ((q.state.data ?? []).some((p) => ["running", "queued", "retrying"].includes(p.last_run?.status ?? "")) ? 5_000 : false),
   });

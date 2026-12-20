@@ -17,10 +17,18 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from .retention import HIGH_VALUE_PERCENTILE, LOST_AFTER_DAYS, lifecycle, service_problem, value_tier
+from .retention import (
+    DEFAULT_RULES,
+    HIGH_CHURN,
+    MEDIUM_CHURN,
+    RetentionRules,
+    lifecycle,
+    parse_rules,
+    service_problem,
+    value_tier,
+)
 
-HIGH_CHURN = 0.6
-MEDIUM_CHURN = 0.35
+__all__ = ["ACTIONS", "HIGH_CHURN", "MEDIUM_CHURN", "churn_band", "decide", "org_rules", "value_percentiles"]
 SERVICE_TICKETS = 3
 
 
@@ -87,12 +95,20 @@ RFM_ACTION = {
 }
 
 
-def churn_band(probability: float | None) -> str | None:
+def org_rules(raw: Any) -> RetentionRules:
+    """Stored CustomerSettings.retention_rules -> rules; anything invalid in storage falls back to the defaults."""
+    try:
+        return parse_rules(raw, action_codes=ACTIONS, default_offers={c: a.offer for c, a in ACTIONS.items()})
+    except ValueError:
+        return DEFAULT_RULES
+
+
+def churn_band(probability: float | None, rules: RetentionRules = DEFAULT_RULES) -> str | None:
     if probability is None:
         return None
-    if probability >= HIGH_CHURN:
+    if probability >= rules.high_churn:
         return "high"
-    return "medium" if probability >= MEDIUM_CHURN else "low"
+    return "medium" if probability >= rules.medium_churn else "low"
 
 
 def value_percentiles(values: Mapping[Any, float]) -> dict[Any, float]:
@@ -108,7 +124,8 @@ def value_percentiles(values: Mapping[Any, float]) -> dict[Any, float]:
     return out
 
 
-def _pick(*, band, tier, stage, order_count, ticket_count, recent_tickets, rfm_label) -> tuple[str, str]:
+def _pick(*, band, tier, stage, order_count, ticket_count, recent_tickets, rfm_label,
+          rules: RetentionRules = DEFAULT_RULES) -> tuple[str, str]:
     at_risk = band in ("high", "medium")
     if order_count <= 0:
         return "first_purchase_incentive", "no orders yet"
@@ -117,19 +134,19 @@ def _pick(*, band, tier, stage, order_count, ticket_count, recent_tickets, rfm_l
             return "support_followup", "at risk with a support ticket inside the churn window, low value"
         return "service_recovery", "at risk with a support ticket inside the churn window"
     if at_risk and stage == "lost":
-        return "low_cost_reengagement", f"at risk and no order for over {LOST_AFTER_DAYS} days"
+        return "low_cost_reengagement", f"at risk and no order for over {rules.lost_after_days} days"
     if band == "high" and tier == "high":
-        return "vip_retention_offer", f"high churn risk and top {round((1 - HIGH_VALUE_PERCENTILE) * 100)}% customer"
+        return "vip_retention_offer", f"high churn risk and top {round((1 - rules.high_value_percentile) * 100)}% customer"
     if band == "high" and service_problem(ticket_count, order_count):
         return "apology_winback", "high churn risk with a history of service problems"
     if band == "high" and order_count == 1:
         return "second_purchase_offer", "high churn risk and only one order"
     if band == "high":
-        return "win_back_campaign", f"churn risk >= {HIGH_CHURN:.0%}"
+        return "win_back_campaign", f"churn risk >= {rules.high_churn:.0%}"
     if band == "medium" and tier == "high":
         return "loyalty_checkin", "medium churn risk and top customer"
     if band == "medium":
-        return "personalized_recommendation", f"churn risk {MEDIUM_CHURN:.0%}-{HIGH_CHURN:.0%}"
+        return "personalized_recommendation", f"churn risk {rules.medium_churn:.0%}-{rules.high_churn:.0%}"
     if band == "low" and tier == "high":
         return "loyalty_reward", "low churn risk and top customer"
     if band == "low" and stage == "new":
@@ -145,22 +162,22 @@ def _pick(*, band, tier, stage, order_count, ticket_count, recent_tickets, rfm_l
 def decide(*, rfm_label: str | None, order_count: int, ticket_count: int = 0, churn_probability: float | None = None,
            clv_percentile: float | None = None, segments: Sequence[str] = (), value_percentile: float | None = None,
            recent_tickets: int = 0, recency_days: float | None = None, tenure_days: float | None = None,
-           window_days: int = 90) -> dict[str, Any]:
+           window_days: int = 90, rules: RetentionRules = DEFAULT_RULES) -> dict[str, Any]:
     """-> {action, title, channel, priority, owner, description, offer, rule, signals}.
 
     Value tier: the CLV percentile when a CLV model scored the customer, else `value_percentile` (past spend)."""
-    band = churn_band(churn_probability)
+    band = churn_band(churn_probability, rules)
     pct = clv_percentile if clv_percentile is not None else value_percentile
-    tier = value_tier(pct)
+    tier = value_tier(pct, rules)
     stage = lifecycle(order_count=order_count, recency_days=recency_days, tenure_days=tenure_days,
-                      window_days=window_days)
+                      window_days=window_days, lost_after_days=rules.lost_after_days)
     signals = {"rfm_segment": rfm_label, "order_count": order_count, "ticket_count": ticket_count,
                "recent_tickets": recent_tickets, "churn_probability": churn_probability, "churn_band": band,
                "clv_percentile": clv_percentile, "value_percentile": pct, "value_tier": tier,
                "high_value": tier == "high", "lifecycle": stage, "recency_days": recency_days,
                "segments": list(segments)}
     code, rule = _pick(band=band, tier=tier, stage=stage, order_count=order_count, ticket_count=ticket_count,
-                       recent_tickets=recent_tickets, rfm_label=rfm_label)
+                       recent_tickets=recent_tickets, rfm_label=rfm_label, rules=rules)
     a = ACTIONS[code]
     return {"action": a.code, "title": a.title, "channel": a.channel, "priority": a.priority, "owner": a.owner,
-            "description": a.description, "offer": a.offer, "rule": rule, "signals": signals}
+            "description": a.description, "offer": rules.offer(a.code, a.offer), "rule": rule, "signals": signals}

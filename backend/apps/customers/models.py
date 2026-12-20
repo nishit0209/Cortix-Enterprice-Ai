@@ -20,6 +20,7 @@ class CustomerSettings(TenantModel):
     features_dataset_id = models.UUIDField(null=True, blank=True)  # last "Customer 360 features" publish target
     training_dataset_id = models.UUIDField(null=True, blank=True)  # last "Customer 360 training set" publish target
     churn_window_days = models.PositiveIntegerField(default=90)    # label window: no order within N days = churned
+    retention_rules = models.JSONField(default=dict, blank=True)    # retention.RetentionRules overrides (risk, value, offers)
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["org"], name="customer_settings_org_uniq")]

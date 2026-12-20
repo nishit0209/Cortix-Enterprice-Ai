@@ -70,3 +70,23 @@ def start_session_clock(sender, request, user, **kwargs) -> None:
         now = int(time.time())
         request.session[SessionTimeoutMiddleware.LOGIN_AT] = now
         request.session[SessionTimeoutMiddleware.REFRESHED_AT] = now
+
+
+class ApiSecurityHeadersMiddleware:
+    """API responses carry private tenant data and are never HTML for a browser to render:
+    * Cache-Control: no-store unless the view chose a policy (no copies in shared caches or the browser's disk cache);
+    * a CSP that allows nothing, so a response opened directly in a tab can never run script or be framed."""
+
+    API_CSP = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        response = self.get_response(request)
+        if request.path.startswith("/api/"):
+            if "Cache-Control" not in response:
+                response["Cache-Control"] = "no-store"
+            response.setdefault("Content-Security-Policy", self.API_CSP)
+            response.setdefault("Cross-Origin-Resource-Policy", "same-origin")
+        return response

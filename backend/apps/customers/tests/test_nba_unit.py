@@ -119,3 +119,56 @@ def test_benchmarks_use_customers_with_orders():
             {"order_count": 6, "monetary": 900, "tenure_days": 365}, {"order_count": 8, "monetary": 1600, "tenure_days": 365}]
     b = retention.benchmarks(rows)
     assert b["orders_per_year"] == 5 and b["low_spend"] == 400
+
+
+DEFAULT_OFFERS = {c: a.offer for c, a in nba.ACTIONS.items()}
+
+
+def _rules(**raw):
+    return retention.parse_rules(raw, action_codes=nba.ACTIONS, default_offers=DEFAULT_OFFERS)
+
+
+def test_org_rules_change_bands_tiers_lifecycle_and_offers():
+    rules = _rules(high_churn=0.75, medium_churn=0.5, high_value_percentile=0.9, low_value_percentile=0.2,
+                   lost_after_days=180, offers={"win_back_campaign": "  15% off,   7 days "})
+    assert [nba.churn_band(p, rules) for p in (0.45, 0.6, 0.8)] == ["low", "medium", "high"]
+    assert [retention.value_tier(p, rules) for p in (0.1, 0.85, 0.95)] == ["low", "medium", "high"]
+    # 0.65 is "high" by default but "medium" with these rules
+    assert nba.decide(**{**BASE, "churn_probability": 0.65, "value_percentile": 0.5})["action"] == "win_back_campaign"
+    out = nba.decide(**{**BASE, "churn_probability": 0.65, "value_percentile": 0.5}, rules=rules)
+    assert out["action"] == "personalized_recommendation" and "50%-75%" in out["rule"]
+    # lost after 180 days instead of 365
+    lost = nba.decide(**{**BASE, "churn_probability": 0.9, "recency_days": 200, "value_percentile": 0.95}, rules=rules)
+    assert lost["action"] == "low_cost_reengagement" and "180 days" in lost["rule"]
+    # a custom offer replaces the default; an empty one means "no incentive"
+    hi = nba.decide(**{**BASE, "churn_probability": 0.8, "value_percentile": 0.5}, rules=rules)
+    assert hi["action"] == "win_back_campaign" and hi["offer"] == "15% off, 7 days"
+    none = _rules(offers={"win_back_campaign": ""})
+    assert nba.decide(**{**BASE, "churn_probability": 0.8, "value_percentile": 0.5}, rules=none)["offer"] == ""
+
+
+@pytest.mark.parametrize("raw", [
+    {"high_churn": 0.3, "medium_churn": 0.4},          # medium must be below high
+    {"high_churn": 1.0},                                # strictly inside (0, 1)
+    {"high_churn": "lots"},
+    {"high_churn": True},
+    {"low_value_percentile": 0.9},                      # low cut-off must be below the top cut-off
+    {"lost_after_days": 10},
+    {"lost_after_days": 90.5},
+    {"offers": {"not_an_action": "x"}},
+    {"offers": {"win_back_campaign": 5}},
+    {"offers": {"win_back_campaign": "x" * 201}},
+    {"offers": ["x"]},
+    {"surprise": 1},
+    "not an object",
+])
+def test_bad_rules_are_rejected(raw):
+    with pytest.raises(ValueError):
+        retention.parse_rules(raw, action_codes=nba.ACTIONS, default_offers=DEFAULT_OFFERS)
+
+
+def test_stored_rules_fall_back_to_defaults_and_drop_default_offers():
+    assert nba.org_rules(None) == retention.DEFAULT_RULES
+    assert nba.org_rules({"high_churn": 2}) == retention.DEFAULT_RULES  # corrupt storage never breaks scoring
+    kept = _rules(offers={"win_back_campaign": DEFAULT_OFFERS["win_back_campaign"]})
+    assert kept.offers == {}

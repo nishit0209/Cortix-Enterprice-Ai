@@ -2,12 +2,23 @@ import type { MeResponse } from "./types";
 
 const LAST_ORG_KEY = "cortix:last-org";
 
-/** Only same-origin relative paths are allowed as post-login redirects (prevents open redirects). */
+/** A post-login destination from `?next=`: only a path on this site, never another origin. Browsers drop tabs and
+ * line breaks inside URLs and treat "\\" like "/", so "/\t/evil.com" would become "//evil.com"; such input is refused,
+ * and the result is re-checked by resolving it against this origin. */
 export function safeNext(next: string | null | undefined): string | null {
-  if (!next) return null;
-  if (!next.startsWith("/") || next.startsWith("//") || next.startsWith("/\\")) return null;
-  if (next.startsWith("/login") || next.startsWith("/signup")) return null;
-  return next;
+  if (!next || next.length > 2048) return null;
+  if (!next.startsWith("/") || /[\u0000-\u001f\u007f\\]/.test(next)) return null;
+  const base = "https://same-origin.invalid";
+  let url: URL;
+  try {
+    url = new URL(next, base);
+  } catch {
+    return null;
+  }
+  if (url.origin !== base) return null;
+  const path = url.pathname + url.search + url.hash;
+  if (path.startsWith("//") || path.startsWith("/login") || path.startsWith("/signup")) return null;
+  return path;
 }
 
 export function rememberOrg(slug: string) {

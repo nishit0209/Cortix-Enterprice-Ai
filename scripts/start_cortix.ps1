@@ -36,6 +36,24 @@ $origins = @($trusted -split ',' | ForEach-Object { $_.Trim() } | Where-Object {
 $origins += $lanIps | ForEach-Object { "http://$($_):3000" }
 $env:CSRF_TRUSTED_ORIGINS = (($origins | Select-Object -Unique) -join ',')
 
+# Security: never show Django's debug pages (code, file paths, settings) - the site is reachable from other devices
+# on the Wi-Fi. This overrides DEBUG=true in .env for this window only; .env itself is not changed.
+$env:DEBUG = "false"
+
+# 0. Database: apply schema updates that came with new code (new tables or columns). Migrations need the
+#    migrator role; the variable is removed again so the backend itself runs with the normal, restricted role.
+Write-Host "Checking the database for updates ..." -ForegroundColor Cyan
+Push-Location $backend
+$env:DJANGO_DB_ROLE = "migrator"
+& $python manage.py migrate --noinput
+$migrated = ($LASTEXITCODE -eq 0)
+Remove-Item Env:DJANGO_DB_ROLE -ErrorAction SilentlyContinue
+Pop-Location
+if (-not $migrated) {
+    Write-Host "The database update failed (see the error above). Is PostgreSQL running?" -ForegroundColor Red
+    exit 1
+}
+
 # 1. Backend (Django API) in its own window, unless it is already running.
 $apiUp = $false
 try { Invoke-WebRequest -UseBasicParsing "http://127.0.0.1:8000/healthz" -TimeoutSec 2 | Out-Null; $apiUp = $true } catch { }
@@ -49,8 +67,19 @@ if (-not $apiUp) {
     }
 }
 
-# 2. Frontend: decide whether a new production build is needed.
+# 2. Frontend: install packages when package-lock.json changed (e.g. a security update), then decide whether a new
+#    production build is needed.
 Set-Location $frontend
+$installedLock = Join-Path $frontend "node_modules\.package-lock.json"
+$lockFile = Join-Path $frontend "package-lock.json"
+if (-not (Test-Path $installedLock) -or (Get-Item $lockFile).LastWriteTime -gt (Get-Item $installedLock).LastWriteTime) {
+    Write-Host "Installing updated frontend packages ..." -ForegroundColor Cyan
+    npm install --no-audit --no-fund
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "npm install failed. Check the internet connection and run this again." -ForegroundColor Red
+        exit 1
+    }
+}
 $buildIdFile = Join-Path $frontend ".next\BUILD_ID"
 $needBuild = $true
 if (Test-Path $buildIdFile) {

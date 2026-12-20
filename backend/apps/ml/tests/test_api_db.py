@@ -196,3 +196,32 @@ def test_batch_predictions_publish_a_dataset(env, monkeypatch):
     assert resp.status_code == 202, resp.content
     assert published.get("name") == "Churn scores" and published["rows"] == 240
     assert "prediction" in published["columns"] and "probability" in published["columns"]
+
+
+def test_drift_alert_emits_an_automation_event(env, settings, monkeypatch):
+    settings.ML_PRODUCTION_REQUIRES_APPROVAL = False
+    _p, _e, reg = _registered(env)
+    model_id = reg["model_id"]
+    assert env.owner.post(f"{env.base}/models/{model_id}/versions/1/promote", {"stage": "production"},
+                          format="json").status_code == 200
+    from apps.automation import events
+    from apps.ml import serving
+    from apps.ml.models import MLModel
+
+    sent = []
+    monkeypatch.setattr(events, "emit", lambda kind, payload=None, **kw: sent.append((kind, payload)) or 1)
+    alert = {"features": {"age": {"psi": 0.9, "status": "alert"}, "plan": {"psi": 0.01, "status": "ok"}},
+             "prediction_psi": 0.4, "max_psi": 0.9, "status": "alert",
+             "alerts": [{"message": "age drifted (PSI 0.90)"}]}
+    monkeypatch.setattr(serving.drift_engine, "drift_report", lambda *a, **k: alert)
+    with env.a.tenant():
+        serving.run_drift(MLModel.objects.get(id=model_id), trigger="manual")
+    assert [k for k, _ in sent] == ["model.drift_detected"]
+    payload = sent[0][1]
+    assert payload["model_id"] == model_id and payload["drifted_features"] == "age" and payload["n_drifted"] == 1
+    # a calm report emits nothing
+    sent.clear()
+    monkeypatch.setattr(serving.drift_engine, "drift_report", lambda *a, **k: {**alert, "status": "ok", "alerts": []})
+    with env.a.tenant():
+        serving.run_drift(MLModel.objects.get(id=model_id), trigger="manual")
+    assert sent == []

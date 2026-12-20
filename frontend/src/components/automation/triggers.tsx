@@ -12,11 +12,15 @@ import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader } from "@
 import { EmptyState, Skeleton } from "@/components/ui/feedback";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { TRIGGER_EVENTS } from "@/lib/automation/catalog";
+import { TRIGGER_EVENTS, type EventFilterSource } from "@/lib/automation/catalog";
 import type { Trigger } from "@/lib/automation/graph";
 import { errorMessage } from "@/lib/errors";
 import { CRON_PRESETS, describeCron, validateCron } from "@/lib/pipelines/cron";
 import { useCreateTrigger, useDeleteTrigger, useRotateTriggerSecret, useSetTriggerActive, useTriggers, type TriggerCreated } from "@/lib/queries/automation";
+import { useDatasets } from "@/lib/queries/datasets";
+import { useCollections } from "@/lib/queries/document-extras";
+import { useMlModels } from "@/lib/queries/ml";
+import { usePipelines } from "@/lib/queries/pipelines";
 import { formatRelative } from "@/lib/utils";
 import { ModuleError, NativeSelect } from "@/components/mdm/common";
 
@@ -30,7 +34,15 @@ export function hookUrl(t: { id: string; url: string | null }): string {
 export function describeTrigger(t: Pick<Trigger, "type" | "config">): string {
   const c = t.config;
   if (t.type === "schedule" && typeof c.cron === "string") return describeCron(c.cron, typeof c.timezone === "string" ? c.timezone : undefined);
-  if (t.type === "event") return TRIGGER_EVENTS.find((e) => e.value === c.event)?.label ?? String(c.event ?? "Event");
+  if (t.type === "event") {
+    const ev = TRIGGER_EVENTS.find((e) => e.value === c.event);
+    const label = ev?.label ?? String(c.event ?? "Event");
+    const flt = (c.filter ?? {}) as Record<string, unknown>;
+    const narrowed = ev?.filter && flt[ev.filter.key] !== undefined;
+    if (!narrowed) return ev?.filter ? `${label} (${ev.filter.any.toLowerCase()})` : label;
+    const name = typeof c.filter_label === "string" && c.filter_label ? c.filter_label : String(flt[ev!.filter!.key]);
+    return `${label}: ${name}`;
+  }
   if (t.type === "webhook") return "HTTP POST signed with HMAC-SHA256";
   return "Manual";
 }
@@ -177,12 +189,25 @@ function AddTriggerDialog({ open, onOpenChange, workflowId, onCreated }: { open:
   const [cron, setCron] = React.useState("0 6 * * *");
   const [tz, setTz] = React.useState(() => (typeof Intl !== "undefined" ? Intl.DateTimeFormat().resolvedOptions().timeZone : "UTC"));
   const [event, setEvent] = React.useState(TRIGGER_EVENTS[0].value);
+  const [target, setTarget] = React.useState("");
+  const [onlySucceeded, setOnlySucceeded] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
   React.useEffect(() => setError(null), [open, type]);
+  React.useEffect(() => setTarget(""), [event]);
+  const eventDef = TRIGGER_EVENTS.find((e) => e.value === event);
+  const choices = useEventTargets(slug, type === "event" && open ? eventDef?.filter?.source : undefined);
   const cronError = type === "schedule" ? validateCron(cron) : null;
   const submit = async () => {
     if (cronError) return setError(cronError);
-    const config = type === "schedule" ? { cron: cron.trim(), timezone: tz } : type === "event" ? { event } : {};
+    let config: Record<string, unknown> = {};
+    if (type === "schedule") config = { cron: cron.trim(), timezone: tz };
+    if (type === "event") {
+      const filter: Record<string, string | boolean> = {};
+      if (eventDef?.filter && target) filter[eventDef.filter.key] = target;
+      if (event === "dataset.ingest_finished" && onlySucceeded) filter.ok = true;
+      const label = choices.items.find((c) => c.id === target)?.name;
+      config = { event, ...(Object.keys(filter).length ? { filter } : {}), ...(label ? { filter_label: label } : {}) };
+    }
     try {
       const res = await create.mutateAsync({ type, config });
       toast.success("Trigger added");
@@ -234,6 +259,28 @@ function AddTriggerDialog({ open, onOpenChange, workflowId, onCreated }: { open:
                 ))}
               </NativeSelect>
             </Field>
+          )}
+          {type === "event" && eventDef?.filter && (
+            <Field
+              id="tr-target"
+              label={eventDef.filter.label}
+              hint={target ? `Runs only for this ${eventDef.filter.label.toLowerCase()}.` : `Runs for every ${eventDef.filter.label.toLowerCase()} in the workspace. Pick one to avoid runs from unrelated work.`}
+            >
+              <NativeSelect id="tr-target" value={target} onChange={(e) => setTarget(e.target.value)} disabled={choices.loading}>
+                <option value="">{choices.loading ? "Loading…" : eventDef.filter.any}</option>
+                {choices.items.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </NativeSelect>
+            </Field>
+          )}
+          {type === "event" && event === "dataset.ingest_finished" && (
+            <label className="flex items-center gap-2 text-sm text-fg">
+              <input type="checkbox" checked={onlySucceeded} onChange={(e) => setOnlySucceeded(e.target.checked)} className="size-4 accent-[var(--accent)]" />
+              Only when the ingest succeeded
+            </label>
           )}
           {type === "webhook" && <p className="text-sm text-fg-muted">A signing secret is generated and shown once. Callers sign the raw body with HMAC-SHA256 and send a timestamp; requests older than 5 minutes are rejected.</p>}
           {error && (
@@ -303,4 +350,21 @@ function SecretDialog({ created, onClose }: { created: TriggerCreated | null; on
       </DialogContent>
     </Dialog>
   );
+}
+
+/** Choices for an event trigger's "which one" dropdown (only the list for the selected event is fetched). */
+function useEventTargets(org: string, source: EventFilterSource | undefined): { items: Array<{ id: string; name: string }>; loading: boolean } {
+  const pipelines = usePipelines(org, source === "pipelines");
+  const datasets = useDatasets(org, source === "datasets");
+  const collections = useCollections(org, source === "collections");
+  const models = useMlModels(org, source === "models");
+  const q = source === "pipelines" ? pipelines : source === "datasets" ? datasets : source === "collections" ? collections : source === "models" ? models : null;
+  const items = React.useMemo(
+    () =>
+      ((q?.data ?? []) as Array<{ id: string; name?: string | null }>)
+        .map((x) => ({ id: String(x.id), name: x.name || String(x.id) }))
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    [q?.data],
+  );
+  return { items, loading: !!q?.isLoading };
 }
