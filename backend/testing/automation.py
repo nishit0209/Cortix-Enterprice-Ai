@@ -289,8 +289,8 @@ def create_webhook_trigger(client, slug: str, wf_id: str) -> tuple[str, str]:
     raise AssertionError(f"POST triggers refused: {last.status_code} {last.content[:400]}")
 
 
-SIGNATURE_HEADERS = ("X-Nexora-Signature", "X-Signature", "X-Webhook-Signature", "X-Hub-Signature-256")
-TIMESTAMP_HEADERS = ("X-Nexora-Timestamp", "X-Timestamp", "X-Webhook-Timestamp", "X-Signature-Timestamp")
+SIGNATURE_HEADERS = ("X-Cortix-Signature", "X-Nexora-Signature", "X-Signature", "X-Webhook-Signature", "X-Hub-Signature-256")
+TIMESTAMP_HEADERS = ("X-Cortix-Timestamp", "X-Nexora-Timestamp", "X-Timestamp", "X-Webhook-Timestamp", "X-Signature-Timestamp")
 
 
 def _meta(name: str) -> str:

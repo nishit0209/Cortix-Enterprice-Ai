@@ -125,6 +125,33 @@ def test_training_set_is_point_in_time(world):
     assert settings["training_dataset_id"] == dataset_id and settings["churn_window_days"] == 90
 
 
+def test_training_set_labels_never_leak_into_each_other(world):
+    """A project created with default features on the training set: the other label is dropped (other_label)."""
+    a, _b, client, cap = world
+    dataset_id = _publish_training(a, client, cap)
+    ds = client.get(url(a, f"datasets/{dataset_id}")).json()
+    assert {"label:churned", "label:future_value"} <= set(ds["tags"])
+    base = url(a, "ml")
+    churn = client.post(f"{base}/projects", {"name": "Churn default features", "dataset_id": dataset_id,
+                                             "target": "churned"}, format="json")
+    assert churn.status_code == 201, churn.content
+    body = churn.json()
+    assert "future_value" not in body["features"] and "churned" not in body["features"]
+    assert {"column": "future_value", "reason": "other_label"} in [
+        {"column": c["column"], "reason": c["reason"]} for c in body["leakage"]]
+    readd = client.patch(f"{base}/projects/{body['id']}", {"features": [*body["features"], "future_value"]},
+                         format="json")
+    assert readd.status_code == 400
+    clv = client.post(f"{base}/projects", {"name": "CLV default features", "dataset_id": dataset_id,
+                                           "target": "future_value", "task_type": "regression"}, format="json")
+    assert clv.status_code == 201, clv.content
+    assert "churned" not in clv.json()["features"]
+    # publishing again keeps the tags once
+    _publish_training(a, client, cap)
+    tags = client.get(url(a, f"datasets/{dataset_id}")).json()["tags"]
+    assert tags.count("label:churned") == 1
+
+
 def test_churn_scoring_with_a_real_model_and_nba(world):
     a, _b, client, cap = world
     dataset_id = _publish_training(a, client, cap)
@@ -168,6 +195,36 @@ def test_churn_scoring_with_a_real_model_and_nba(world):
         values = [s.value["predicted_value"] for s in CustomerScore.objects.filter(score_type="clv")]
         assert len(values) == N_CUSTOMERS and all(isinstance(v, float) for v in values)
         assert CustomerScoringRun.objects.filter(status="succeeded").count() == 3
+
+
+def test_churn_report_summarises_the_latest_scores(world):
+    a, _b, client, cap = world
+    empty = client.get(url(a, "customers/churn-report")).json()
+    assert empty["totals"] is None and empty["customers"] == [] and empty["run"] is None
+    dataset_id = _publish_training(a, client, cap)
+    _train_and_promote(a, client, cap, dataset_id, "churned", FEATURES, "logistic_regression", "Churn report")
+    with cap(execute=True):
+        assert client.post(url(a, "customers/scoring-runs"), {"score_type": "churn"}, format="json").status_code == 202
+    resp = client.get(url(a, "customers/churn-report?limit=5"))
+    assert resp.status_code == 200, resp.content
+    rep = resp.json()
+    totals = rep["totals"]
+    assert rep["run"]["status"] == "succeeded" and rep["window_days"] == 90
+    assert totals["scored"] == N_CUSTOMERS and totals["with_orders"] + totals["no_orders"] == N_CUSTOMERS
+    assert sum(totals["bands"].values()) == totals["with_orders"]
+    assert sum(b["count"] for b in rep["histogram"]) == totals["with_orders"] and len(rep["histogram"]) == 10
+    assert 0 <= totals["expected_churners"] <= totals["with_orders"]
+    assert len(rep["customers"]) <= 5
+    probs = [c["probability"] for c in rep["customers"]]
+    assert probs == sorted(probs, reverse=True)
+    assert all(c["name"] and c["band"] in ("high", "medium", "low") for c in rep["customers"])
+    at_risk = totals["bands"]["high"] + totals["bands"]["medium"]
+    assert rep["reasons_coverage"]["at_risk"] == at_risk
+    assert all(0 < r["customers"] <= at_risk and r["label"] and r["rule"] for r in rep["reasons"])
+    assert sum(x["customers"] for x in rep["actions"]) <= at_risk
+    assert all(x["owner"] and x["channel"] and x["priority"] in ("high", "medium", "low") for x in rep["actions"])
+    assert all(isinstance(r, dict) and r["label"] and r["detail"] for c in rep["customers"] for r in c["reasons"])
+    assert all(c["value_at_risk"] <= (c["monetary"] or 0) for c in rep["customers"])
 
 
 @pytest.fixture

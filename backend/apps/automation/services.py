@@ -43,8 +43,11 @@ log = logging.getLogger("nexora.automation")
 EVENT_KINDS = ("dataset.ingest_finished", "pipeline.run_failed", "pipeline.run_succeeded", "document.processed")
 WEBHOOK_TOLERANCE_S = 300
 WEBHOOK_MAX_BYTES = 256 * 1024
-TIMESTAMP_HEADER = "X-Nexora-Timestamp"
-SIGNATURE_HEADER = "X-Nexora-Signature"
+TIMESTAMP_HEADER = "X-Cortix-Timestamp"
+SIGNATURE_HEADER = "X-Cortix-Signature"
+# Senders set up before the Cortix rename keep working.
+LEGACY_TIMESTAMP_HEADER = "X-Nexora-Timestamp"
+LEGACY_SIGNATURE_HEADER = "X-Nexora-Signature"
 MIN_SCHEDULE_INTERVAL_S = 60
 DEFAULT_APPROVAL_TTL = timedelta(days=7)
 APPROVAL_KINDS_BUILTIN = ("workflow_step", "agent_action", "model_promotion")
@@ -340,7 +343,7 @@ def _webhook_org(trigger_id: UUID) -> UUID | None:
 
 
 def sign_webhook(secret: str, timestamp: int | str, body: bytes) -> str:
-    """The signature a sender puts in `X-Nexora-Signature` (also used by tests and the UI's curl example)."""
+    """The signature a sender puts in `X-Cortix-Signature` (also used by tests and the UI's curl example)."""
     mac = hmac.new(secret.encode(), f"{timestamp}.".encode() + body, hashlib.sha256).hexdigest()
     return f"sha256={mac}"
 
@@ -355,8 +358,8 @@ def receive_webhook(trigger_id: UUID, *, body: bytes, headers, now: float | None
     if org_id is None:
         return 404, {"code": "not_found", "detail": "Not found."}
     now = time.time() if now is None else now
-    raw_ts = str(headers.get(TIMESTAMP_HEADER) or "").strip()
-    signature = str(headers.get(SIGNATURE_HEADER) or "").strip()
+    raw_ts = str(headers.get(TIMESTAMP_HEADER) or headers.get(LEGACY_TIMESTAMP_HEADER) or "").strip()
+    signature = str(headers.get(SIGNATURE_HEADER) or headers.get(LEGACY_SIGNATURE_HEADER) or "").strip()
     try:
         ts = int(raw_ts)
     except ValueError:

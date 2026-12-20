@@ -115,6 +115,13 @@ def test_rule_suggestions_propose_never_apply():
     assert values["category"] is None  # the input is not modified
     upper = {s.field: s for s in M.rule_suggestions({"name": "KONARK COTTON BEDSHEET", "attributes": {}})}
     assert upper["name"].value != "KONARK COTTON BEDSHEET" and not upper["name"].value.isupper()
+    # Supplier style: upper-case name with a mixed-case brand in brackets -> still suggested, brand and units kept.
+    mixed = {s.field: s for s in M.rule_suggestions({"name": "MASALA CHAI (Sunrise) 0.5 KG", "attributes": {}})}
+    assert mixed["name"].value == "Masala Chai (Sunrise) 0.5 kg"
+    assert M.display_case("SUNSCREEN SPF50 (Vindhya) 0.1 L") == "Sunscreen SPF50 (Vindhya) 0.1 L"
+    assert M.display_case("COTTON BEDSHEET (KONARK) 1 PC") == "Cotton Bedsheet (Konark) 1 pc"
+    calm = {s.field for s in M.rule_suggestions({"name": "Masala Chai (Sunrise) 500 g", "attributes": {}})}
+    assert "name" not in calm
 
 
 def test_entity_resolution_on_generated_suppliers():

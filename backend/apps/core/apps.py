@@ -12,12 +12,15 @@ class CoreConfig(AppConfig):
 
     def ready(self) -> None:
         from celery.signals import beat_init
+        from django.contrib.auth.signals import user_logged_in
 
         from . import scheduler
         from .db import on_post_migrate
+        from .middleware import start_session_clock
         from .ops import purge_job_events
 
         post_migrate.connect(on_post_migrate, dispatch_uid="nexora_apply_grants")
+        user_logged_in.connect(start_session_clock, dispatch_uid="cortix_session_clock")
         scheduler.register_periodic("core.purge_job_events", JOB_EVENT_PURGE_EVERY_S, purge_job_events)
         beat_init.connect(scheduler.install_beat_entries, dispatch_uid="nexora_beat_entries", weak=False)
         # Server processes only (runserver child / uvicorn / daphne / ...); the first tick waits a few seconds,

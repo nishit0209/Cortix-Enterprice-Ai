@@ -44,11 +44,11 @@ def email_owner_on_failure(sender, *, org_id, run_id, pipeline_id, **kwargs) -> 
             "email", flat=True).first()
         if not email:
             return
-        subject = f"[Nexora] Pipeline '{pipeline.name}' run #{run.number} failed"
+        subject = f"[Cortix] Pipeline '{pipeline.name}' run #{run.number} failed"
         body = (
             f"The pipeline '{pipeline.name}' failed after {run.attempt} attempt(s).\n\n"
             f"Error: {run.error_code}\n{run.error_message}\n\n"
-            f"Open the run in Nexora to see the step metrics and logs."
+            f"Open the run in Cortix to see the step metrics and logs."
         )
     try:
         send_mail(subject, body, settings.DEFAULT_FROM_EMAIL, [email], fail_silently=False)

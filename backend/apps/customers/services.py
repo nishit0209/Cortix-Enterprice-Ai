@@ -952,6 +952,21 @@ def _publish_target(dataset_id) -> UUID | None:
         return None
 
 
+def _tag_labels(dataset_id, labels) -> None:
+    """Mark the outcome columns (`label:<column>` tags) so an ML project trained on one label never uses the other
+    (`future_value` is only known after the cutoff: it would leak into a churn model and cannot be scored)."""
+    from apps.datasets.models import Dataset
+
+    dataset = Dataset.objects.filter(id=dataset_id).first()
+    if dataset is None:
+        return
+    wanted = [f"label:{c}" for c in labels]
+    missing = [t for t in wanted if t not in (dataset.tags or [])]
+    if missing:
+        dataset.tags = [*(dataset.tags or []), *missing]
+        dataset.save(update_fields=["tags"])
+
+
 def publish_features(*, user_id, kind: str = "current", request=None):
     """kind=current: features_frame() as "Customer 360 features" (scoring input / segmentation).
     kind=training: the point-in-time training set with `churned` and `future_value` labels, as
@@ -983,6 +998,7 @@ def publish_features(*, user_id, kind: str = "current", request=None):
     if kind == "training":
         cfg.training_dataset_id = version.dataset_id
         cfg.save(update_fields=["training_dataset_id", "updated_at"])
+        _tag_labels(version.dataset_id, scoring.LABEL_COLUMNS)
     else:
         cfg.features_dataset_id = version.dataset_id
         cfg.save(update_fields=["features_dataset_id", "updated_at"])

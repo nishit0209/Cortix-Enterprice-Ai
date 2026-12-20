@@ -30,7 +30,7 @@ import {
 } from "@/lib/queries/document-extras";
 import { useDocuments } from "@/lib/queries/documents";
 import type { DocumentItem, DocumentTable } from "@/lib/types";
-import { cn, formatPercent, formatRelative, titleCase } from "@/lib/utils";
+import { cn, formatFraction, formatRelative, titleCase } from "@/lib/utils";
 import { ModuleError, NativeSelect } from "@/components/mdm/common";
 
 const CLASSIFICATIONS = ["public", "internal", "confidential", "restricted"];
@@ -247,7 +247,7 @@ function ExtractionCard({ extraction, onPage }: { extraction: Extraction; onPage
               <tr key={f.name} className="border-t border-border align-top">
                 <td className="py-1.5 pr-3 text-fg-muted">{f.name.replace(/_/g, " ")}</td>
                 <td className="py-1.5 pr-3 font-medium">{displayValue(f.value) || <span className="text-fg-subtle">not found</span>}</td>
-                <td className="py-1.5 pr-3 tabular text-xs">{f.confidence === null ? "—" : formatPercent(f.confidence, 0)}</td>
+                <td className="py-1.5 pr-3 tabular text-xs">{f.confidence === null ? "—" : formatFraction(f.confidence, 0)}</td>
                 <td className="py-1.5 text-xs">
                   {f.citations.map((c, i) => (
                     <button key={i} type="button" className="mr-1.5 text-accent hover:underline" title={c.quote ?? undefined} onClick={() => onPage(c.page)}>
@@ -402,7 +402,7 @@ export function ComparePanel() {
         <Card>
           <CardHeader
             title={`${name(a)} → ${name(b)}`}
-            description={result.similarity !== null ? `${formatPercent(result.similarity, 0)} similar` : undefined}
+            description={result.similarity !== null ? `${formatFraction(result.similarity, 0)} similar` : undefined}
             actions={
               <label className="flex items-center gap-1.5 text-xs text-fg-muted">
                 <Checkbox checked={showSame} onCheckedChange={(c) => setShowSame(c === true)} /> Show unchanged
@@ -426,7 +426,7 @@ export function ComparePanel() {
                     <div className="flex items-center gap-2 border-b border-border px-3 py-1.5 text-sm">
                       <Badge tone={CHANGE_TONE[s.change]}>{titleCase(s.change)}</Badge>
                       <span className="font-medium">{s.title}</span>
-                      {s.similarity !== null && <span className="ml-auto text-xs text-fg-subtle">{formatPercent(s.similarity, 0)} similar</span>}
+                      {s.similarity !== null && <span className="ml-auto text-xs text-fg-subtle">{formatFraction(s.similarity, 0)} similar</span>}
                     </div>
                     <div className="grid gap-px bg-border text-xs sm:grid-cols-2">
                       <p className={cn("bg-surface p-3 whitespace-pre-wrap", s.change === "removed" && "bg-danger-soft/50")}>{s.a ?? <span className="text-fg-subtle">—</span>}</p>

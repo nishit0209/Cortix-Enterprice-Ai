@@ -151,6 +151,17 @@ def _class_stats(frame: pd.DataFrame, target: str) -> tuple[int, float | None]:
     return int(len(counts)), float(counts.min() / counts.sum())
 
 
+LABEL_TAG_PREFIX = "label:"
+
+
+def dataset_label_columns(dataset_id) -> list[str]:
+    """Outcome columns a dataset declares through `label:<column>` tags (e.g. the Customer 360 training set)."""
+    from apps.datasets.models import Dataset
+
+    tags = Dataset.objects.filter(id=dataset_id).values_list("tags", flat=True).first() or []
+    return [t[len(LABEL_TAG_PREFIX):] for t in tags if t.startswith(LABEL_TAG_PREFIX)]
+
+
 def create_project(*, user_id, data: dict, request=None) -> MLProject:
     """Validate target/features against the user's policy, run the leakage guard and detect the task."""
     dataset_id = data["dataset_id"]
@@ -207,7 +218,8 @@ def create_project(*, user_id, data: dict, request=None) -> MLProject:
                                               f"at most 50."]})
     candidates = [c for c in (requested_features if requested_features is not None else gf.allowed_columns)
                   if c in usable]
-    guard = leakage_guard(frame, target or None, candidates, kinds, time_column=time_column or None)
+    guard = leakage_guard(frame, target or None, candidates, kinds, time_column=time_column or None,
+                          labels=dataset_label_columns(dataset_id))
     features = guard["features"] if task != "forecast" else []
     if task not in ("forecast",) and not features:
         raise ValidationError({"features": ["No usable feature columns remain after the leakage guard."],
@@ -241,7 +253,8 @@ def update_project(project: MLProject, data: dict, *, request=None) -> MLProject
     if "features" in data:
         new = list(dict.fromkeys(data["features"]))
         allowed = set(project.features) | {c["column"] for c in project.leakage if c["reason"] not in
-                                           ("id_like", "identical_to_target", "near_duplicate_of_target")}
+                                           ("id_like", "identical_to_target", "near_duplicate_of_target",
+                                            "other_label")}
         bad = [c for c in new if c not in allowed or project.column_kinds.get(c) not in FEATURE_KINDS]
         if bad:
             raise ValidationError({"features": [f"Not selectable: {', '.join(bad)} (leakage, policy or type)."]})

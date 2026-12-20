@@ -70,6 +70,7 @@ MIDDLEWARE = [
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django_otp.middleware.OTPMiddleware",
+    "apps.core.middleware.SessionTimeoutMiddleware",
     "apps.core.middleware.RequestIdMiddleware",
     "apps.core.tenancy.middleware.TenantContextClearMiddleware",
 ]
@@ -150,7 +151,11 @@ AUTH_PASSWORD_VALIDATORS = [
 ]
 SESSION_COOKIE_HTTPONLY = True
 SESSION_COOKIE_SAMESITE = "Lax"
-SESSION_COOKIE_AGE = 60 * 60 * 12
+# Security: log out after 1 hour without any request (closing the site), and 12 hours after login at the latest.
+# The idle expiry slides forward at most every 5 minutes (apps.core.middleware.SessionTimeoutMiddleware).
+SESSION_COOKIE_AGE = env.int("SESSION_IDLE_TIMEOUT_SECONDS", default=60 * 60)
+SESSION_ABSOLUTE_TIMEOUT = env.int("SESSION_ABSOLUTE_TIMEOUT_SECONDS", default=60 * 60 * 12)
+SESSION_REFRESH_EVERY = env.int("SESSION_REFRESH_EVERY_SECONDS", default=5 * 60)
 SESSION_SAVE_EVERY_REQUEST = env.bool("SESSION_SAVE_EVERY_REQUEST", default=False)
 CSRF_COOKIE_SAMESITE = "Lax"
 CSRF_COOKIE_HTTPONLY = False  # SPA reads it to send X-CSRFToken

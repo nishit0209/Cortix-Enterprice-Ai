@@ -514,7 +514,7 @@ function Showcase() {
               One workspace. <span className={s.gradText}>Every data job.</span>
             </>
           }
-          sub="Real screens from Cortix, running on its synthetic demo company."
+          sub="Real screens from Cortix, running on a sample company with synthetic data."
         />
         <div
           className="mt-14 flex flex-wrap justify-center gap-2"
@@ -959,7 +959,7 @@ function FinalCta({ signedIn, dashHref }: { signedIn: boolean; dashHref: string 
             Ask. Clean. <span className="text-[#c7d2fe]">Predict.</span>
           </h2>
           <p className="mx-auto mt-5 max-w-xl text-[17px] leading-7 text-white/75">
-            See what your data can do. Log in to the dashboard and explore the demo company.
+            See what your data can do. Log in to the dashboard and explore the sample company.
           </p>
           <div className="mt-10 flex flex-col items-center justify-center gap-3 sm:flex-row">
             <DashLink

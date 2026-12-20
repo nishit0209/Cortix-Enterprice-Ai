@@ -10,7 +10,7 @@ import { isApiError } from "@/lib/api";
 import { isUnavailableEndpoint } from "@/lib/errors";
 import { compareRecords, featureScores, statEntries } from "@/lib/mdm";
 import { useDatasetColumns } from "@/lib/queries/datasets";
-import { cn, formatDateTime, formatNumber, formatPercent, formatRelative, titleCase } from "@/lib/utils";
+import { cn, formatDateTime, formatFraction, formatNumber, formatRelative, titleCase } from "@/lib/utils";
 
 /** Error state that explains 404/405/501 as "not deployed" and 403 as a missing permission. */
 export function ModuleError({ error, what, onRetry, compact }: { error: unknown; what: string; onRetry?: () => void; compact?: boolean }) {
@@ -44,7 +44,7 @@ export function ScoreBar({ value, className, label }: { value: number | null | u
       <span className="h-1.5 w-16 overflow-hidden rounded-full bg-surface-2" aria-hidden>
         <span className={cn("block h-full rounded-full", tone)} style={{ width: `${pct}%` }} />
       </span>
-      <span className="tabular text-xs font-medium">{formatPercent(value, 0)}</span>
+      <span className="tabular text-xs font-medium">{formatFraction(value, 0)}</span>
     </span>
   );
 }
@@ -74,15 +74,24 @@ export function CompareRecords({
   labelA,
   labelB,
   priority,
+  primary,
+  details,
 }: {
   a: Record<string, unknown> | undefined;
   b: Record<string, unknown> | undefined;
   labelA: React.ReactNode;
   labelB: React.ReactNode;
   priority?: string[];
+  /** When set, only these fields show by default; the rest (technical / normalized values) sit behind a toggle. */
+  primary?: string[];
+  /** Extra technical content shown with the hidden rows (e.g. the matcher's feature scores). */
+  details?: React.ReactNode;
 }) {
-  const rows = compareRecords(a, b, priority);
-  if (!rows.length) return <p className="text-sm text-fg-muted">The records&apos; attributes aren&apos;t available (they may be restricted by policy).</p>;
+  const [showAll, setShowAll] = React.useState(false);
+  const all = compareRecords(a, b, priority);
+  const hiddenCount = primary ? all.filter((r) => !primary.includes(r.key)).length : 0;
+  const rows = primary && !showAll ? all.filter((r) => primary.includes(r.key)) : all;
+  if (!all.length) return <p className="text-sm text-fg-muted">The records&apos; attributes aren&apos;t available (they may be restricted by policy).</p>;
   return (
     <div className="overflow-x-auto rounded-control border border-border">
       <table className="w-full text-sm">
@@ -111,7 +120,15 @@ export function CompareRecords({
           ))}
         </tbody>
       </table>
-      <p className="border-t border-border px-3 py-1.5 text-[11px] text-fg-subtle">Highlighted rows differ between the two records.</p>
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-3 py-1.5 text-[11px] text-fg-subtle">
+        <span>Highlighted rows differ between the two records.</span>
+        {(hiddenCount > 0 || details) && (
+          <button type="button" className="font-medium text-accent hover:underline" aria-expanded={showAll} onClick={() => setShowAll((v) => !v)}>
+            {showAll ? "Hide technical details" : `Show technical details${hiddenCount ? ` (${hiddenCount} fields)` : ""}`}
+          </button>
+        )}
+      </div>
+      {showAll && details && <div className="border-t border-border p-3">{details}</div>}
     </div>
   );
 }

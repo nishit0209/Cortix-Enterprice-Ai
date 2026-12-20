@@ -224,15 +224,39 @@ def core_name(name: Any, brand: str | None) -> str:
     return " ".join(words)
 
 
+_UNIT_CASE = {"g": "g", "gm": "g", "gms": "g", "kg": "kg", "mg": "mg", "ml": "ml", "l": "L", "ltr": "L",
+              "pc": "pc", "pcs": "pcs"}
+
+
 def display_case(name: str) -> str:
-    """Title-case an all-upper-case name while keeping alphanumeric codes (SPF50, USB-C, 10000mAh) intact."""
+    """Title-case an upper-case name while keeping alphanumeric codes (SPF50, USB-C, 10000mAh) intact, writing units
+    the usual way (KG -> kg, ML -> ml) and keeping a bracketed brand as written unless it is upper-case too."""
     def fix(word: str) -> str:
-        if any(ch.isdigit() for ch in word) or len(word) <= 2 and word.isalpha() and word.isupper() and word in (
-                "TV", "AC", "LED", "USB"):
-            return word if not word.isalpha() else word
+        if any(ch.isdigit() for ch in word) or word in ("TV", "AC", "LED", "USB"):
+            return word
+        unit = _UNIT_CASE.get(word.lower())
+        if unit:
+            return unit
         return word[:1].upper() + word[1:].lower()
 
-    return " ".join(fix(w) for w in name.split())
+    def fix_bracketed(word: str) -> str:
+        core = word.strip("()")
+        if not core.isupper():
+            return word  # "(Vindhya)": the brand's own spelling
+        return word.replace(core, " ".join(w[:1].upper() + w[1:].lower() for w in core.split()))
+
+    out, depth = [], 0
+    for word in name.split():
+        inside = depth > 0 or word.startswith("(")
+        out.append(fix_bracketed(word) if inside else fix(word))
+        depth = max(0, depth + word.count("(") - word.count(")"))
+    return " ".join(out)
+
+
+def is_shouting(name: str) -> bool:
+    """All letters outside brackets are upper-case: "SPORTS SHOES (Sahyadri) 1 PAIR" (the brand may be mixed case)."""
+    letters = [c for c in re.sub(r"\([^()]*\)", " ", name or "") if c.isalpha()]
+    return len(letters) > 3 and all(c.isupper() for c in letters)
 
 
 # ----------------------------------------------------------------------------------------------- attributes
@@ -598,7 +622,7 @@ def rule_suggestions(values: Mapping[str, Any], *, category_by_core: Mapping[str
     """Local enrichment rules for one master -> proposed corrections (never applied without approval)."""
     out: list[Suggestion] = []
     name = values.get("name") or ""
-    if name and name.isupper() and len(name) > 3:
+    if name and is_shouting(name) and display_case(name) != name:
         out.append(Suggestion("name", display_case(name), "The name is all upper-case.", 0.9))
     stripped = " ".join(name.split())
     if name and stripped != name:

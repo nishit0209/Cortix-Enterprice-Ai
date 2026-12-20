@@ -220,8 +220,9 @@ export function mergeCatalog(remote: unknown): StepKind[] {
     const schema = r.schema && typeof r.schema === "object" ? (r.schema as StepSchema) : (base?.schema ?? s({}));
     byKind.set(kind, {
       kind,
-      label: typeof r.label === "string" ? r.label : (base?.label ?? titleOf(kind)),
-      description: typeof r.description === "string" ? r.description : (base?.description ?? ""),
+      // The server falls back to the raw kind ("pipelines.run") when a step has no label: keep the friendly one.
+      label: typeof r.label === "string" && r.label && r.label !== kind ? r.label : (base?.label ?? titleOf(kind)),
+      description: typeof r.description === "string" && r.description ? r.description : (base?.description ?? ""),
       category: base?.category ?? categoryOf(kind),
       impact: r.impact === "high" ? "high" : r.impact === "low" ? "low" : (base?.impact ?? "low"),
       schema,

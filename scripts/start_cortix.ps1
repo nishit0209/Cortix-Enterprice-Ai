@@ -21,6 +21,21 @@ if ($busy) {
     exit 1
 }
 
+# Phones and other computers on the same Wi-Fi open http://<this laptop's IP>:3000. Django only accepts a login from
+# an origin it trusts, so add this laptop's current network addresses to the origins from .env (the IP can change).
+$lanIps = @(Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue |
+    Where-Object { $_.IPAddress -notlike "127.*" -and $_.IPAddress -notlike "169.254.*" } |
+    Select-Object -ExpandProperty IPAddress -Unique)
+$trusted = "http://localhost:3000,http://localhost:8080"
+$envFile = Join-Path $root ".env"
+if (Test-Path $envFile) {
+    $line = Get-Content $envFile | Where-Object { $_ -match '^\s*CSRF_TRUSTED_ORIGINS\s*=' } | Select-Object -Last 1
+    if ($line) { $trusted = ($line -split '=', 2)[1].Trim().Trim('"').Trim("'") }
+}
+$origins = @($trusted -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+$origins += $lanIps | ForEach-Object { "http://$($_):3000" }
+$env:CSRF_TRUSTED_ORIGINS = (($origins | Select-Object -Unique) -join ',')
+
 # 1. Backend (Django API) in its own window, unless it is already running.
 $apiUp = $false
 try { Invoke-WebRequest -UseBasicParsing "http://127.0.0.1:8000/healthz" -TimeoutSec 2 | Out-Null; $apiUp = $true } catch { }
@@ -29,6 +44,9 @@ if (-not $apiUp) {
     Start-Process powershell -ArgumentList "-NoExit", "-Command", "Set-Location '$backend'; & '$python' manage.py runserver 8000"
 } else {
     Write-Host "Backend is already running." -ForegroundColor Green
+    if ($lanIps) {
+        Write-Host "To log in from a phone, close the backend window and start again (it must pick up this laptop's IP)." -ForegroundColor Yellow
+    }
 }
 
 # 2. Frontend: decide whether a new production build is needed.
@@ -70,4 +88,5 @@ Start-Job -ScriptBlock {
 } | Out-Null
 
 Write-Host "Cortix is starting on http://localhost:3000  (press Ctrl+C to stop)" -ForegroundColor Green
+foreach ($ip in $lanIps) { Write-Host "  On a phone on the same Wi-Fi: http://$($ip):3000" -ForegroundColor Green }
 npm run start

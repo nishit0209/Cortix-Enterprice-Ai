@@ -69,6 +69,11 @@ const LINK_ALIASES: Array<{ from: string; to: string; keepSubpath: boolean }> = 
   { from: "/pipeline-runs", to: "/data/pipelines", keepSubpath: false },
   { from: "/data-sources", to: "/data/sources", keepSubpath: false },
   { from: "/sources", to: "/data/sources", keepSubpath: false },
+  // Product / Customer 360 have no /matches or /corrections pages: those are tabs of the module page. Without these
+  // aliases the path would open the product / customer detail route with the id "matches" and crash.
+  { from: "/products/matches", to: "/products?tab=matches", keepSubpath: false },
+  { from: "/products/corrections", to: "/products?tab=corrections", keepSubpath: false },
+  { from: "/customers/matches", to: "/customers?tab=review", keepSubpath: false },
 ];
 
 function routeFor(path: string): string {

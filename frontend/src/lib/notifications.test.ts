@@ -78,6 +78,11 @@ describe("notificationHref", () => {
     expect(notificationHref("/settings/members", "acme")).toBe("/o/acme/settings/members");
     expect(notificationHref("/documents/d1", "acme")).toBe("/o/acme/documents/d1");
     expect(notificationHref("/settings/ai", "acme")).toBe("/o/acme/settings/ai-policy");
+    // Product / Customer 360 review links open the module tab, not a detail route with the id "matches".
+    expect(notificationHref("/products/matches", "acme")).toBe("/o/acme/products?tab=matches");
+    expect(notificationHref("/products/corrections", "acme")).toBe("/o/acme/products?tab=corrections");
+    expect(notificationHref("/customers/matches", "acme")).toBe("/o/acme/customers?tab=review");
+    expect(notificationHref("/products/9f1c2d3e-0000-4000-8000-000000000001", "acme")).toBe("/o/acme/products/9f1c2d3e-0000-4000-8000-000000000001");
     expect(notificationHref("/pipelines/p1/runs/r1", "acme")).toBe("/o/acme/data/pipelines/p1/runs/r1");
     expect(notificationHref("/datasets/d9?tab=quality", "acme")).toBe("/o/acme/data/datasets/d9?tab=quality");
     expect(notificationHref("/data-sources/s1", "acme")).toBe("/o/acme/data/sources");

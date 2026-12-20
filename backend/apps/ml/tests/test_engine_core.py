@@ -199,3 +199,18 @@ def test_tampered_artifact_is_refused():
         loads_verified(tampered, digest)
     with pytest.raises(ArtifactIntegrityError):
         loads_verified(data, "")
+
+
+def test_leakage_guard_drops_other_labels():
+    import pandas as pd
+
+    from apps.ml.engine.leakage import leakage_guard
+
+    df = pd.DataFrame({"churned": [0, 1, 0, 1, 0, 1], "future_value": [10.0, 0.0, 30.0, 0.0, 5.0, 0.0],
+                       "orders": [3, 1, 4, 1, 2, 2]})
+    out = leakage_guard(df, "churned", ["future_value", "orders"], labels=["churned", "future_value"])
+    assert out["features"] == ["orders"]
+    assert out["dropped"] == [{"column": "future_value", "reason": "other_label",
+                               "message": out["dropped"][0]["message"]}]
+    # without label tags the column is an ordinary candidate
+    assert "future_value" in leakage_guard(df, "churned", ["future_value", "orders"])["features"]

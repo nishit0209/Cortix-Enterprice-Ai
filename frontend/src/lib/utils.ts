@@ -19,6 +19,12 @@ export function formatPercent(value: number | null | undefined, digits = 0): str
   return `${value.toFixed(digits)}%`;
 }
 
+/** A 0–1 fraction (match score, confidence, similarity) as a percentage: 0.83 -> "83%". */
+export function formatFraction(value: number | null | undefined, digits = 0): string {
+  if (value === null || value === undefined || Number.isNaN(value)) return "—";
+  return formatPercent(value * 100, digits);
+}
+
 /** Quality scores arrive either as 0–1 or 0–100; normalise to 0–100. */
 export function toPercentScore(value: number | null | undefined): number | null {
   if (value === null || value === undefined || Number.isNaN(value)) return null;

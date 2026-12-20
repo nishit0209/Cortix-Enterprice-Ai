@@ -22,10 +22,14 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { errorMessage } from "@/lib/errors";
 import { useCustomerMatches, useCustomers, useCustomerSegments, useCustomerSources, useDecideCustomerMatch, useResolutionRuns, useStartResolution, type CustomerProfile, type IdentityMatch } from "@/lib/queries/customers";
 import { formatNumber, formatRelative } from "@/lib/utils";
+import { useTabParam } from "@/lib/use-tab-param";
 import { CompareRecords, FeatureBars, ModuleError, NativeSelect, RunList, ScoreBar } from "@/components/mdm/common";
 import { CustomerSettingsPanel, ScoringPanel, SegmentsPanel, SourcesPanel } from "./customer-panels";
+import { ChurnReport } from "./churn-report";
 
 const PRIORITY = ["name", "first_name", "last_name", "email", "phone", "address", "dob", "external_id", "created_at"];
+
+const CUSTOMER_TABS = ["customers", "review", "segments", "sources", "runs", "settings"] as const;
 
 export function CustomersView() {
   const { slug, can } = useOrgContext();
@@ -37,7 +41,7 @@ export function CustomersView() {
   const runs = useResolutionRuns(slug);
   const start = useStartResolution(slug);
   const [jobId, setJobId] = React.useState<string | null>(null);
-  const [tab, setTab] = React.useState("customers");
+  const [tab, setTab] = useTabParam(CUSTOMER_TABS, "customers");
   const lastRun = runs.items?.[0];
 
   const resolve = async () => {
@@ -157,6 +161,9 @@ export function CustomersView() {
               </CardContent>
             </Card>
             <ScoringPanel />
+          </div>
+          <div className="mt-6">
+            <ChurnReport />
           </div>
         </TabsContent>
         <TabsContent value="settings">

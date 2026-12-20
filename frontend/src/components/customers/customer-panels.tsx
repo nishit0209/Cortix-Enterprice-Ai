@@ -3,6 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { BrainCircuit, Database, Layers, Plus, RefreshCw, Save, Trash2, Upload, X } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { useOrgContext } from "@/components/shell/org-context";
 import { DatasetPicker } from "@/components/ask/dataset-picker";
@@ -31,6 +32,7 @@ import {
   useDeleteCustomerSource,
   useDeleteSegment,
   usePublishFeatures,
+  customerKeys,
   useRefreshSegment,
   useSegmentMembers,
   useStartScoring,
@@ -533,6 +535,7 @@ export function ScoringPanel() {
   const models = useMlModels(slug);
   const start = useStartScoring(slug);
   const publish = usePublishFeatures(slug);
+  const qc = useQueryClient();
   const [scoreType, setScoreType] = React.useState<"churn" | "clv">("churn");
   const [modelId, setModelId] = React.useState("");
   const [jobId, setJobId] = React.useState<string | null>(null);
@@ -585,32 +588,59 @@ export function ScoringPanel() {
               </Button>
               <Button
                 variant="secondary"
-                loading={publish.isPending}
+                loading={publish.isPending && publish.variables === "training"}
+                disabled={publish.isPending}
                 onClick={async () => {
                   try {
-                    const res = await publish.mutateAsync();
-                    toast.success(`Published features as version ${res.version}`);
+                    const res = await publish.mutateAsync("training");
+                    toast.success(`Published "Customer 360 training set" version ${res.version}`);
                   } catch (e) {
                     toast.error(errorMessage(e));
                   }
                 }}
               >
-                <Upload /> Publish features dataset
+                <Upload /> Publish training set
+              </Button>
+              <Button
+                variant="ghost"
+                loading={publish.isPending && publish.variables !== "training"}
+                disabled={publish.isPending}
+                onClick={async () => {
+                  try {
+                    const res = await publish.mutateAsync("current");
+                    toast.success(`Published "Customer 360 features" version ${res.version}`);
+                  } catch (e) {
+                    toast.error(errorMessage(e));
+                  }
+                }}
+              >
+                <Upload /> Publish current features
               </Button>
             </div>
             <p className="text-xs text-fg-subtle">
-              The features dataset (record/order counts, RFM, tenure; no personal data) is what you train churn and CLV models on in the{" "}
+              To score churn: publish the <strong>training set</strong> (features with the <code>churned</code> and{" "}
+              <code>future_value</code> labels, no personal data), train a classification model on <code>churned</code> in the{" "}
               <Link href={`/o/${slug}/ml`} className="text-accent hover:underline">
                 ML workspace
-              </Link>
-              .
+              </Link>{" "}
+              and promote it, then score here. A model trained on another dataset cannot score Customer 360 customers.
             </p>
             {needsModel && (
               <p role="alert" className="rounded-control border border-warning/40 bg-warning-soft p-3 text-sm">
                 This model has no production or staging version yet. Promote a version in the ML workspace, then score again.
               </p>
             )}
-            {jobId && <JobProgress org={slug} jobId={jobId} title="Scoring customers" onDone={() => setTimeout(() => setJobId(null), 4000)} />}
+            {jobId && (
+              <JobProgress
+                org={slug}
+                jobId={jobId}
+                title="Scoring customers"
+                onDone={() => {
+                  void qc.invalidateQueries({ queryKey: customerKeys.all(slug) });
+                  setTimeout(() => setJobId(null), 4000);
+                }}
+              />
+            )}
           </>
         )}
       </CardContent>

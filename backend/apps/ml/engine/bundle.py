@@ -84,5 +84,5 @@ def loads_verified(data: bytes, expected_sha256: str) -> ModelBundle:
         raise ArtifactIntegrityError("Model artifact checksum mismatch: refusing to load it.")
     bundle = joblib.load(io.BytesIO(data))
     if not isinstance(bundle, ModelBundle):
-        raise ArtifactIntegrityError("The artifact is not a Nexora model bundle.")
+        raise ArtifactIntegrityError("The artifact is not a Cortix model bundle.")
     return bundle

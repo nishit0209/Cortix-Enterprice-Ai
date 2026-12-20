@@ -4,6 +4,8 @@ Dropped with a reason:
   id_like                 all values unique (integers/strings), or the name is `id` / ends with `_id`
   identical_to_target     equal to the target on every row, or a one-to-one relabelling of it
   near_duplicate_of_target |Pearson r| with the target > 0.98 (numeric / boolean features)
+  other_label             another outcome column of the dataset (tagged `label:<column>`), e.g. `future_value` when
+                          the target is `churned`: it is only known after the prediction date (target leakage)
 Other non-features are listed too: text (long free text), constant, empty.
 """
 
@@ -25,6 +27,7 @@ REASON_TEXT = {
     "text": "Long free text; text columns are excluded from tabular models.",
     "constant": "Has a single value; it carries no signal.",
     "empty": "Every value is missing.",
+    "other_label": "Another outcome (label) column of this dataset, known only after the prediction date: target leakage.",
     "is_target": "This is the target column.",
     "is_time_column": "This is the time column of the forecast.",
 }
@@ -71,18 +74,25 @@ def check_target_copy(feature: pd.Series, kind: str, target: pd.Series) -> tuple
 
 
 def leakage_guard(df: pd.DataFrame, target: str | None, candidates: Iterable[str],
-                  kinds: Mapping[str, str] | None = None, *, time_column: str | None = None) -> dict:
+                  kinds: Mapping[str, str] | None = None, *, time_column: str | None = None,
+                  labels: Iterable[str] = ()) -> dict:
     """Split candidate columns into usable features and dropped columns (with reasons).
+
+    `labels`: the dataset's outcome columns (its `label:<column>` tags); every one but the target is dropped.
 
     Returns {"features": [...], "dropped": [{column, reason, message, corr?}], "kinds": {col: kind}}."""
     kinds = dict(kinds or {})
     features: list[str] = []
     dropped: list[dict] = []
     y = df[target] if target else None
+    other_labels = {c for c in labels if c != target}
     for col in candidates:
         if col == target:
             continue
         if time_column and col == time_column:
+            continue
+        if col in other_labels:
+            dropped.append({"column": col, "reason": "other_label", "message": REASON_TEXT["other_label"]})
             continue
         kind = kinds.get(col) or infer_kind(col, df[col])
         kinds[col] = kind

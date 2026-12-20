@@ -154,6 +154,7 @@ export const customerKeys = {
   segments: (org: string) => ["org", org, "customers", "segments"] as const,
   members: (org: string, id: string) => ["org", org, "customers", "segments", id, "members"] as const,
   settings: (org: string) => ["org", org, "customers", "settings"] as const,
+  churnReport: (org: string) => ["org", org, "customers", "churn-report"] as const,
 };
 
 export function useCustomers(org: string, query: Query) {
@@ -268,7 +269,9 @@ export function useStartScoring(org: string) {
 export function usePublishFeatures(org: string) {
   const inv = useInvalidate(org);
   return useMutation({
-    mutationFn: () => api.post<{ dataset_id: string; version: number; status: string; job_id?: string }>(`${o(org)}/features/publish`, {}),
+    // kind "current" = features to score (no labels); "training" = point-in-time features + churned/future_value labels.
+    mutationFn: (kind: "current" | "training" = "current") =>
+      api.post<{ dataset_id: string; version: number; status: string; job_id?: string }>(`${o(org)}/features/publish`, { kind }),
     onSuccess: inv,
   });
 }
@@ -285,3 +288,67 @@ export function useUpdateCustomerSettings(org: string) {
 /** Field lists of a source mapping (mirror `apps/customers/services.py`). */
 export const PROFILE_FIELDS = ["external_id", "email", "phone", "name", "first_name", "last_name", "address", "dob", "created_at"] as const;
 export const EVENT_FIELDS = ["customer_key", "occurred_at", "event_type_column", "amount", "channel", "event_id"] as const;
+
+/* ---------------- churn report (GET /customers/churn-report) ---------------- */
+
+export type RiskBand = "high" | "medium" | "low";
+
+export type ValueTier = "high" | "medium" | "low";
+
+export interface ChurnReportCustomer {
+  profile_id: string;
+  name: string | null;
+  email: string | null;
+  probability: number;
+  band: RiskBand | null;
+  value_tier: ValueTier | null;
+  reasons: Array<{ label: string; detail: string }>;
+  action: string | null;
+  action_owner: string | null;
+  action_offer: string | null;
+  monetary: number | null;
+  order_count: number | null;
+  recency_days: number | null;
+  value_at_risk: number;
+}
+
+export interface ChurnReportAction {
+  action: string;
+  title: string;
+  customers: number;
+  priority: "high" | "medium" | "low" | null;
+  channel: string | null;
+  owner: string | null;
+  offer: string | null;
+  description: string | null;
+}
+
+export interface ChurnReport {
+  run: { id: string; model_name: string | null; model_version: number | null; model_stage: string | null; finished_at: string | null } | null;
+  window_days: number;
+  thresholds: { high: number; medium: number };
+  totals: {
+    scored: number;
+    with_orders: number;
+    no_orders: number;
+    bands: Record<RiskBand, number>;
+    expected_churners: number;
+    avg_probability: number | null;
+    spend_at_risk: number;
+    spend_total: number;
+  } | null;
+  histogram: Array<{ from: number; to: number; count: number }>;
+  reasons: Array<{ key: string; label: string; rule: string; customers: number; share: number }>;
+  reasons_coverage: { explained: number; at_risk: number } | null;
+  actions: ChurnReportAction[];
+  value_tiers: Record<ValueTier, number> | null;
+  customers: ChurnReportCustomer[];
+}
+
+export function useChurnReport(org: string, limit = 500) {
+  return useQuery({
+    queryKey: [...customerKeys.churnReport(org), limit],
+    queryFn: ({ signal }) => api.get<ChurnReport>(`${o(org)}/churn-report?limit=${limit}`, { signal }),
+    retry,
+  });
+}

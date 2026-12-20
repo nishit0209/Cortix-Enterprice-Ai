@@ -26,6 +26,8 @@ GET    /customers/scoring-runs?score_type=     customers.view    scoring-run his
 POST   /customers/scoring-runs                 customers.manage  {score_type: churn|clv|next_best_action, model_id?}
                                                                   202 {run_id, job_id, ...}; 409 ml_model_required
                                                                   without a servable model (churn/clv only)
+GET    /customers/churn-report?limit=          customers.view    churn report of the latest scores (charts, reasons,
+                                                                  actions, highest-risk customers with orders)
 POST   /customers/features/publish             customers.manage  {kind: current|training} 202 publish_frame of
                                                                   non-PII features (training adds churned/future_value)
 """
@@ -311,6 +313,20 @@ class ScoringRunView(_Paged):
                          "model_id": str(run.model_id) if run.model_id else None,
                          "model_version": run.model_version, "selection": run.selection, **job_links(request, job)},
                         status=status.HTTP_202_ACCEPTED)
+
+
+class ChurnReportView(TenantAPIView):
+    permission_classes = [IsAuthenticated, HasOrgPermission]
+    required_permissions = {"get": "customers.view"}
+
+    def get(self, request, **kwargs):
+        from .churn_report import churn_report
+
+        try:
+            limit = int(request.query_params.get("limit") or 200)
+        except ValueError:
+            limit = 200
+        return Response(churn_report(limit=limit))
 
 
 class FeaturesPublishView(TenantAPIView):

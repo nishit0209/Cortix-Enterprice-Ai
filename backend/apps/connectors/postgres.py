@@ -152,7 +152,7 @@ def map_error(exc: BaseException, secret: str | None = None) -> ConnectorError:
                 and "does not exist" in msg:
             return AuthenticationFailed()
         if "pg_hba.conf" in msg:
-            return AuthenticationFailed("The database does not accept connections from Nexora for this user.")
+            return AuthenticationFailed("The database does not accept connections from Cortix for this user.")
         if "ssl" in msg or "certificate" in msg or "tls" in msg:
             return TlsFailed()
         if "database \"" in msg and "does not exist" in msg:

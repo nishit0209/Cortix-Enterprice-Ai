@@ -325,14 +325,26 @@ def compute_nba(now) -> list[CustomerScore]:
     for pid, name in CustomerSegmentMember.objects.filter(segment__method="rule").values_list("profile_id",
                                                                                                "segment__name"):
         segments[pid].append(name)
+    from .services import get_settings
+
+    window = int(get_settings().churn_window_days)
+    reference = rfm_as_of()
+    rows = feature_rows(reference=reference)
+    # value tier fallback when no CLV model scored: percentile of past spend among customers with orders
+    spend_pct = nba.value_percentiles({UUID(r["profile_id"]): float(r["monetary"] or 0) for r in rows
+                                       if r["order_count"] > 0})
+    recent = {pid: int(s.get("tickets") or 0)
+              for pid, s in _event_stats(until=reference, after=reference - dt.timedelta(days=window)).items()}
     out = []
-    for row in feature_rows(reference=rfm_as_of()):
+    for row in rows:
         pid = UUID(row["profile_id"])
         cv = churn.get(pid) or {}
         decision = nba.decide(rfm_label=row["_rfm_label"], order_count=row["order_count"],
                               ticket_count=row["ticket_count"],
                               churn_probability=cv.get("probability") if isinstance(cv, dict) else None,
-                              clv_percentile=clv_pct.get(pid), segments=sorted(segments.get(pid, [])))
+                              clv_percentile=clv_pct.get(pid), segments=sorted(segments.get(pid, [])),
+                              value_percentile=spend_pct.get(pid), recent_tickets=recent.get(pid, 0),
+                              recency_days=row["recency_days"], tenure_days=row["tenure_days"], window_days=window)
         signals = decision.pop("signals")
         rule = decision.pop("rule")
         out.append(CustomerScore(org_id=org, profile_id=pid, score_type="next_best_action", value=decision,

@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Boxes, Check, Database, GitMerge, Info, Plus, RefreshCw, Search, Sparkles, Split, Trash2, Wand2, X } from "lucide-react";
+import { AlertTriangle, Boxes, Check, Database, GitMerge, HelpCircle, Info, Lightbulb, Plus, RefreshCw, Search, Sparkles, Split, Trash2, Wand2, X } from "lucide-react";
 import { toast } from "sonner";
 import { useOrgContext } from "@/components/shell/org-context";
 import { DatasetPicker } from "@/components/ask/dataset-picker";
@@ -24,6 +24,8 @@ import { FeatureStatusBadge, StatusBadge } from "@/components/ui/status";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { errorMessage } from "@/lib/errors";
 import { displayValue } from "@/lib/mdm";
+import { useTabParam } from "@/lib/use-tab-param";
+import { explainProductMatch } from "@/lib/match-explain";
 import { useDatasets } from "@/lib/queries/datasets";
 import {
   PRODUCT_FIELDS,
@@ -44,7 +46,7 @@ import {
   type ProductMatch,
   type ProductSource,
 } from "@/lib/queries/products";
-import { formatNumber, formatPercent, formatRelative, titleCase } from "@/lib/utils";
+import { cn, formatFraction, formatNumber, formatRelative, titleCase } from "@/lib/utils";
 import { ColumnMapping, CompareRecords, excludedByPolicy, FeatureBars, ModuleError, NativeSelect, RunList, ScoreBar } from "@/components/mdm/common";
 
 const PRIORITY = ["sku", "name", "brand", "category", "pack_size", "unit", "price", "external_id"];
@@ -58,6 +60,8 @@ function useDebounced(value: string, ms = 300) {
   return v;
 }
 
+const PRODUCT_TABS = ["products", "search", "matches", "corrections", "sources", "runs"] as const;
+
 export function ProductsView() {
   const { slug, can } = useOrgContext();
   const canManage = can("products.manage");
@@ -68,7 +72,7 @@ export function ProductsView() {
   const runs = useProductRuns(slug);
   const start = useStartProductRun(slug);
   const [job, setJob] = React.useState<{ id: string; kind: string } | null>(null);
-  const [tab, setTab] = React.useState("products");
+  const [tab, setTab] = useTabParam(PRODUCT_TABS, "products");
   const count = (items: unknown[] | undefined, more: boolean) => (items ? `${formatNumber(items.length)}${more ? "+" : ""}` : "—");
 
   const run = async (kind: "normalize" | "enrich") => {
@@ -308,7 +312,7 @@ function SemanticSearch() {
                   </Link>
                   <p className="text-xs text-fg-muted">{[p.brand, p.category, p.size, p.sku].filter(Boolean).join(" · ")}</p>
                 </div>
-                {typeof p.score === "number" && <span className="tabular text-xs text-fg-muted">relevance {formatPercent(p.score, 0)}</span>}
+                {typeof p.score === "number" && <span className="tabular text-xs text-fg-muted">relevance {formatFraction(p.score, 0)}</span>}
               </li>
             ))}
           </ul>
@@ -326,7 +330,10 @@ function MatchReview() {
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-sm text-fg-muted">Possible duplicates. Same product merges the two masters; different keeps them apart, even if they&apos;re variants of one another.</p>
+        <p className="max-w-3xl text-sm text-fg-muted">
+          Pairs the matcher was not sure about. Each duplicate you merge leaves one product in the catalog, so search, quality
+          and reports count it once; keeping a pair apart stops it from being suggested again.
+        </p>
         <NativeSelect value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Match status" className="w-auto">
           <option value="pending_review">Pending review</option>
           <option value="confirmed">Confirmed</option>
@@ -391,15 +398,59 @@ function ProductMatchCard({ match }: { match: ProductMatch }) {
           </div>
         )}
       </div>
+      <MatchReasons match={match} />
       <CompareRecords
         a={{ ...(match.record_a.attributes ?? {}), ...prefixed(match.record_a.normalized) }}
         b={{ ...(match.record_b.attributes ?? {}), ...prefixed(match.record_b.normalized) }}
         labelA={label(match.record_a)}
         labelB={label(match.record_b)}
         priority={PRIORITY}
+        primary={PRIORITY}
+        details={
+          <div className="space-y-2">
+            <p className="text-xs font-medium text-fg-muted">Matcher scores (0–100%)</p>
+            <FeatureBars features={match.features} />
+          </div>
+        }
       />
-      <FeatureBars features={match.features} />
+      {pending && (
+        <p className="text-xs text-fg-muted">
+          <strong className="font-medium text-fg">Same product</strong>: the two records become one master product, with both
+          suppliers linked. <strong className="font-medium text-fg">Different products</strong>: they stay two products and
+          this pair is not suggested again.
+        </p>
+      )}
     </Card>
+  );
+}
+
+const TONE = {
+  same: { icon: <Check className="size-3.5" />, cls: "border-success/30 bg-success-soft text-success" },
+  different: { icon: <AlertTriangle className="size-3.5" />, cls: "border-warning/40 bg-warning-soft text-warning" },
+  unknown: { icon: <HelpCircle className="size-3.5" />, cls: "border-border bg-surface-2 text-fg-muted" },
+} as const;
+
+/** Why this pair is in review, in plain words, plus a short guide to deciding. */
+function MatchReasons({ match }: { match: ProductMatch }) {
+  const { signals, hint } = explainProductMatch(match.features, match.record_a, match.record_b);
+  return (
+    <div className="space-y-2">
+      <ul className="flex flex-wrap gap-1.5" aria-label="Why this pair is in review">
+        {signals.map((s) => (
+          <li key={s.key} className={cn("inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs", TONE[s.tone].cls)}>
+            {TONE[s.tone].icon}
+            {s.text}
+          </li>
+        ))}
+      </ul>
+      <p className="flex items-start gap-1.5 text-xs text-fg-muted">
+        <Lightbulb className="mt-0.5 size-3.5 shrink-0 text-accent" aria-hidden />
+        <span>
+          <span className="font-medium text-fg">How to decide: </span>
+          {hint}
+        </span>
+      </p>
+    </div>
   );
 }
 
@@ -469,7 +520,7 @@ function Corrections() {
                       {c.reason || "—"}
                       <span className="block text-fg-subtle">
                         {titleCase(c.origin)}
-                        {c.confidence !== null ? ` · ${formatPercent(c.confidence, 0)} confidence` : ""} · {formatRelative(c.created_at)}
+                        {c.confidence !== null ? ` · ${formatFraction(c.confidence, 0)} confidence` : ""} · {formatRelative(c.created_at)}
                       </span>
                     </td>
                     <td className="py-2 text-right whitespace-nowrap">

@@ -250,7 +250,7 @@ function EditorInner({ workflow, latest, versions, catalog, registryKnown }: { w
                 </Field>
                 <p className="font-mono text-[11px] text-fg-subtle">id: {selNode.id} · outputs at steps.{selNode.id}</p>
                 <ConfigForm key={selNode.id} schema={selKind.schema} value={selNode.config} onChange={(config) => api.current?.updateNode(selNode.id, { config })} disabled={!canManage} />
-                <p className="text-[11px] text-fg-subtle">Values may reference the run, e.g. {"{{ trigger.dataset_id }}"} or {"{{ steps.<id>.output.row_count }}"}.</p>
+                <p className="text-[11px] text-fg-subtle">Values may reference the run, e.g. {"{{ input.amount }}"} (Run input), {"{{ trigger.payload.dataset_id }}"} (event or webhook data) or {"{{ steps.<id>.output.row_count }}"}.</p>
                 <div className="grid grid-cols-3 gap-2">
                   {(
                     [
@@ -384,7 +384,7 @@ function RunDialog({ open, onOpenChange, workflowId, onStarted }: { open: boolea
         <DialogHeader title="Run the published version" description="Steps run as you, with your permissions re-checked at every step." />
         <DialogBody className="space-y-2">
           <label htmlFor="run-input" className="text-xs font-medium">
-            Input (optional JSON object, available as trigger.*)
+            Input (optional JSON object, available as input.*)
           </label>
           <JsonInput id="run-input" value={undefined} onChange={setInput} rows={5} />
           {error && (

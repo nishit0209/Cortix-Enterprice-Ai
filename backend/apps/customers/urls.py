@@ -19,6 +19,7 @@ urlpatterns: list = [
     path("customers/segments/<uuid:pk>/members", v.SegmentMembersView.as_view(), name="customer-segment-members"),
     path("customers/segments/<uuid:pk>/refresh", v.SegmentRefreshView.as_view(), name="customer-segment-refresh"),
     path("customers/scoring-runs", v.ScoringRunView.as_view(), name="customer-scoring-runs"),
+    path("customers/churn-report", v.ChurnReportView.as_view(), name="customer-churn-report"),
     path("customers/features/publish", v.FeaturesPublishView.as_view(), name="customer-features-publish"),
     path("customers/<uuid:pk>", v.ProfileDetailView.as_view(), name="customer-detail"),
     path("customers/<uuid:pk>/timeline", v.ProfileTimelineView.as_view(), name="customer-timeline"),

@@ -16,14 +16,14 @@ import { StatusBadge } from "@/components/ui/status";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { displayValue, explanationOf } from "@/lib/mdm";
 import { useCustomer, useCustomerScores, useCustomerTimeline, type CustomerScore } from "@/lib/queries/customers";
-import { cn, formatDateTime, formatNumber, formatPercent, formatRelative, titleCase } from "@/lib/utils";
+import { cn, formatDateTime, formatFraction, formatNumber, formatRelative, titleCase } from "@/lib/utils";
 import { ModuleError, NativeSelect, ScoreBar } from "@/components/mdm/common";
 
 const SCORE_LABELS: Record<string, string> = { churn: "Churn risk", clv: "Lifetime value", nba: "Next best action" };
 
 export function scoreDisplay(s: Pick<CustomerScore, "score_type" | "value">): string {
   const v = s.value;
-  if (typeof v === "number") return s.score_type === "churn" && v >= 0 && v <= 1 ? formatPercent(v, 0) : formatNumber(v);
+  if (typeof v === "number") return s.score_type === "churn" && v >= 0 && v <= 1 ? formatFraction(v, 0) : formatNumber(v);
   if (v && typeof v === "object") {
     const o = v as Record<string, unknown>;
     const inner = o.probability ?? o.value ?? o.prediction ?? o.action ?? o.label;
@@ -307,7 +307,7 @@ function ScoreCard({ score }: { score: CustomerScore }) {
           <p className="tabular text-2xl font-semibold">{scoreDisplay(score)}</p>
         </div>
         <div className="text-right text-[11px] text-fg-subtle">
-          {score.confidence !== null && <p>confidence {formatPercent(score.confidence, 0)}</p>}
+          {score.confidence !== null && <p>confidence {formatFraction(score.confidence, 0)}</p>}
           <p>{formatRelative(score.scored_at)}</p>
           {score.model_id && (
             <Link href={`/o/${slug}/ml/models/${score.model_id}`} className="text-accent hover:underline">
